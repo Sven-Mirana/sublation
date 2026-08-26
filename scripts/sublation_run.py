@@ -1794,7 +1794,7 @@ def finalize_report(run_dir: Path) -> dict[str, Any]:
                 "approval_items": approval_payload,
                 "review_policy": run["review_policy"],
                 "worker_identities": run["worker_identities"],
-                "boundary": "Candidate and evidence aggregation only; formal promotion requires user approval.",
+                "boundary": "Candidate and evidence aggregation only; formal promotion requires 用户 approval.",
             }
         )
         latest = run.get("latest_report")
@@ -1815,7 +1815,7 @@ def finalize_report(run_dir: Path) -> dict[str, Any]:
             "approval_items": approval_payload,
             "review_policy": run["review_policy"],
             "worker_identities": run["worker_identities"],
-            "boundary": "Candidate and evidence aggregation only; formal promotion requires user approval.",
+            "boundary": "Candidate and evidence aggregation only; formal promotion requires 用户 approval.",
             "material_hash": material_hash,
             "approval_code": "SR-" + sha256(
                 {"run_id": run["run_id"], "report_version": version, "material_hash": material_hash}

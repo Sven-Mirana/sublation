@@ -10,6 +10,8 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
+import skill_router
+
 
 CANDIDATE_TYPES = ("spec-patch", "script-enhance", "infra-fix", "tooling")
 IGNORED_NAMES = {"__pycache__", ".git", ".hg", ".svn", ".DS_Store"}
@@ -76,6 +78,21 @@ def create(args: argparse.Namespace) -> int:
         raise SystemExit(f"candidate already exists: {root}")
 
     shutil.copytree(source, root, ignore=should_ignore)
+    routing_path = root / "routing.json"
+    if routing_path.exists():
+        routing_metadata = json.loads(routing_path.read_text(encoding="utf-8"))
+        routing_errors = skill_router.validate_metadata(
+            routing_metadata, skill_router.load_taxonomy()
+        )
+        if routing_errors:
+            shutil.rmtree(root)
+            raise SystemExit("source routing.json is invalid: " + "; ".join(routing_errors))
+    else:
+        routing_metadata = skill_router.suggest_metadata(root)
+        routing_path.write_text(
+            json.dumps(routing_metadata, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     (root / "RATIONALE.md").write_text(
         f"# Rationale\n\nCandidate: `{args.skill_name}/{candidate_id}`\n\n"
         "Describe why this candidate exists, what it changes, and what remains out of scope.\n",
@@ -114,6 +131,16 @@ def create(args: argparse.Namespace) -> int:
         "backward_compat": None,
         "rollback_hashes": source_files,
         "trigger_observations": args.observation,
+        "routing": {
+            "required_on_promotion": True,
+            "metadata_path": "routing.json",
+            "metadata_sha256": skill_router.metadata_sha256(routing_metadata),
+            "classification_status": routing_metadata["classification"]["status"],
+            "index_mode": "shadow",
+            "tree_hash_algorithm": skill_router.TREE_HASH_ALGORITHM,
+            "attestation_key_id": None,
+            "attestation_key_sha256": None,
+        },
         "validation": {
             "auditor_status": "conditional",
             "cross_reviewed_by": "none",

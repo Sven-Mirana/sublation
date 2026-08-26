@@ -1,6 +1,6 @@
 # Loop Engineering v3 Automation
 
-Loop Engineering v3 的目标不是让 agent 自动晋升 skill，而是让 Sublation 启动后自动把工程流程推进到“只剩 user 审批”的状态。
+Loop Engineering v3 的目标不是让 agent 自动晋升 skill，而是让 Sublation 启动后自动把工程流程推进到“只剩 用户 审批”的状态。
 
 这层自动化吸收 6/28 `loop-engineering-protocol` 的角色和状态机，把人工口头流程固化为可运行的候选门禁、证据包和审批包。
 
@@ -14,7 +14,7 @@ Loop Engineering v3 的目标不是让 agent 自动晋升 skill，而是让 Subl
 4. 检查 value-delta、scope/out_of_scope、candidate-copy input、no formal write、no credential/login、no live validation、no optimizer/iterative/sync/load_skill 等硬边界；
 5. 检查 review policy 和三方 evidence 是否齐备；
 6. 生成机器可读 `loop_report.json`；
-7. 生成给 user 审批用的 `PROMOTION_DECISION_PACKET.md`；
+7. 生成给 用户 审批用的 `PROMOTION_DECISION_PACKET.md`；
 8. 在 `USER_DECISION_REQUIRED` 前停止。
 
 自动化不得把 reviewer PASS 当作用户授权，不得把群聊桥联通当作任务完成，不得把候选层验证当作正式晋升。
@@ -25,11 +25,11 @@ Loop Engineering v3 的目标不是让 agent 自动晋升 skill，而是让 Subl
 |---|---|---|
 | `BLOCKED` | 硬门禁失败，例如 manifest 缺失、候选在正式 root 内、value-delta 缺失、patch 不可复验、边界不清 | 停止，修候选 |
 | `REVIEW_REQUIRED` | 候选和本地门禁通过，但三方 evidence 或统一简报未齐 | 请求 Claude Code / Hermes 复核 |
-| `USER_DECISION_REQUIRED` | 本地门禁通过，三方 evidence 齐，审批包已生成 | user 决定 approve / hold / request changes / reject |
-| `APPROVED_SCOPE_READY` | user 明确批准某一晋升 scope | 只执行被批准的 scope |
+| `USER_DECISION_REQUIRED` | 本地门禁通过，三方 evidence 齐，审批包已生成 | 用户 决定 approve / hold / request changes / reject |
+| `APPROVED_SCOPE_READY` | 用户 明确批准某一晋升 scope | 只执行被批准的 scope |
 | `OBSERVING` | 已晋升并进入 observation window | 记录 rollback、baseline、异常和关闭条件 |
 
-`USER_DECISION_REQUIRED` 是自动化默认终点。任何更进一步的状态都必须引用 user 的当前轮授权消息。
+`USER_DECISION_REQUIRED` 是自动化默认终点。任何更进一步的状态都必须引用 用户 的当前轮授权消息。
 
 ## 输入契约
 
@@ -92,7 +92,7 @@ python3 scripts/loop_engineering.py run \
 - Codex：生成候选、运行 `loop_engineering.py`、整理 builder evidence；
 - Claude Code：从共享候选根独立复跑脚本、`git apply --check`、hash/read-back；
 - Hermes：做 historian/reviewer，统一成用户可读简报；
-- user：最终决定是否晋升。
+- 用户：最终决定是否晋升。
 
 如果 Hermes 统一简报与磁盘证据冲突，以磁盘证据为准。
 

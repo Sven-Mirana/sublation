@@ -1,7 +1,11 @@
-# Source Provenance
+# 来源与许可
 
-This V4 package was built as a sanitized snapshot of the locally installed Skill Sublation runtime after its governed V3 and V4 candidate changes.
+Sublation V5.0 公开包来自完成治理晋升的 V5.0 `final-05` 正式载荷。三份正式根的 158 个文件已完成精确读回；公开源绑定采用与环境无关的逻辑树哈希：
 
-The public release baseline is the prior MIT-licensed V3 package. V4 adds the current formal runtime scripts plus the scenario-taxonomy, usage-telemetry, and value-delivery modules that passed local multi-seat candidate review and entered the formal observation window.
+`sha256:8276768668a9f88c182e0046fb9310b4a90b700a87bb21ef04136a0ece9dc9cb`
 
-No third-party Skill source, private candidate payload, rollback copy, internal room log, user-specific path, credential, or case material is included. The package is distributed under the MIT License in `LICENSE`.
+本仓库以 MIT 许可的 V4 GitHub 正式版本为历史基线：commit `2dc39601cd30fe3a15d2f0d794b133c33a057eef`、tag `v4.0.0`。V5 沿用 MIT；`LICENSE` 的 SHA-256 为 `58a330a4ed901916aef603a6ffd2488c139757c22e4fdd5ef8142a00799c4b19`。其他项目的 GPL 授权不会传递到本仓库。
+
+公开包仅进行以下发布转换：清除扩展属性并规范文件模式；替换本机账号名、绝对用户路径、真实协作标识和私网地址；增加 MIT 发行元数据。这些转换不修改已安装的正式根。
+
+公开仓库不含候选 manifest 或 patch、授权/晋升/回滚/观察窗/群聊收据、真实消息、案件材料、凭据、缓存、符号链接或运行态。`PACKAGE-MANIFEST.json` 和 `SHA256SUMS.txt` 绑定发布 ZIP 内的精确文件；仓库层历史、CI 与发布收据位于该包边界之外。

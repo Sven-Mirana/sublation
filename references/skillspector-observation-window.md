@@ -6,11 +6,11 @@ This reference records how Sublation uses NVIDIA SkillSpector after promotion.
 
 SkillSpector is a static security evidence layer for the observation window. It helps detect new supply-chain, documentation, file-operation, credential, and tool-misuse risks after a candidate is promoted.
 
-It is not an authority layer. It never replaces value-delta review, old-capability retention, rollback readiness, configured review seats, or user approval.
+It is not an authority layer. It never replaces value-delta review, old-capability retention, rollback readiness, configured review seats, or 用户 approval.
 
 ## Default Command
 
-Use static local mode unless user explicitly approves a different mode:
+Use static local mode unless 用户 explicitly approves a different mode:
 
 ```bash
 skillspector scan <formal-skill-path> --no-llm --format json --output <candidate>/validation/skillspector-<phase>.json

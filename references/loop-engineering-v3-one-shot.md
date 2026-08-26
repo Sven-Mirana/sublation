@@ -101,7 +101,7 @@ coordinator=hermes
 - adapter nonzero、超时、response 缺失或任一 immutable tree hash 漂移按 retry/coordinator/blocker 留证；coordinator 只能把耗尽任务收口为 `BLOCKED`，不能代替原角色 PASS；
 - 任何未经用户批准的正式写入都不能被视作合法候选结果。
 
-候选自带 `sublation_local_adapter.py`，可在 run 目录生成临时 worker/delivery config，并发现本机可工作的 Codex、Claude Code、Hermes CLI；它不会改 PATH、launchd/cron、provider 或凭据。Codex 使用 ephemeral + ignore-user-config，Claude Code 使用 safe-mode + no-session-persistence，Hermes 使用 safe-mode + oneshot；外层 sandbox 仍是最终写边界。若用户另选常驻进程、固定配置或新凭据接线，那些仍属于持久控制面，需 user 对当前范围明确批准。
+候选自带 `sublation_local_adapter.py`，可在 run 目录生成临时 worker/delivery config，并发现本机可工作的 Codex、Claude Code、Hermes CLI；它不会改 PATH、launchd/cron、provider 或凭据。Codex 使用 ephemeral + ignore-user-config，Claude Code 使用 safe-mode + no-session-persistence，Hermes 使用 safe-mode + oneshot；外层 sandbox 仍是最终写边界。若用户另选常驻进程、固定配置或新凭据接线，那些仍属于持久控制面，需 用户 对当前范围明确批准。
 
 ## 5. 阶段推进与状态耦合
 
@@ -208,7 +208,7 @@ runner 对 response 文件记录 `{path, sha256}`，并要求这四个值与 ada
   "delivery": {
     "actor": "hermes",
     "channel": "quadchat",
-    "authorized_reply_senders": ["user"],
+    "authorized_reply_senders": ["用户"],
     "argv": ["/approved/hermes-delivery", "{request}", "{response}", "{report}"]
   }
 }
@@ -230,7 +230,7 @@ python3 scripts/sublation_receipt.py apply \
 
 解析器规范化中文标点，未点名项保持 pending；逗号列表只继承唯一无歧义动作，冲突方向或排除式表达拒绝猜测。拒绝/暂缓修饰词与 `批准`、`同意`、`通过` 先组合成完整动作，再进入任何正向 token 匹配；剩余正向 token 还检查同一 item 边界内最近 24 个字符的否定/暂缓上下文。因此 `不要批准`、`请勿批准`、`不同意批准`、`先不要批准`、`别批准`、`暂缓批准`、`不建议批准`、`not approved`、`do not approve` 等只会得到 reject/hold。“全部批准”只推进到 `APPROVED_PENDING_EXECUTION`，parser 不调用 promotion。
 
-本地 room 的信任边界是当前 macOS 用户账户及其 loopback 服务；HMAC 证明“受信 adapter 处理了这份原始事件”，不把任意本地进程变成加密身份。需要更强身份保证时，应接入平台原生签名/reply metadata；安装常驻 watcher、平台凭据或外部 channel adapter 仍需 user 对持久控制面明确批准。
+本地 room 的信任边界是当前 macOS 用户账户及其 loopback 服务；HMAC 证明“受信 adapter 处理了这份原始事件”，不把任意本地进程变成加密身份。需要更强身份保证时，应接入平台原生签名/reply metadata；安装常驻 watcher、平台凭据或外部 channel adapter 仍需 用户 对持久控制面明确批准。
 
 ## 9. HMAC journal 与 Approval 重放防伪
 

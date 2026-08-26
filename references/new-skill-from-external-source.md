@@ -50,7 +50,7 @@ Key differences from a normal candidate:
 ```json
 {
   "source_skill": {
-    "path": "/Users/.../Desktop/baoyu-skills/skills/baoyu-diagram",
+    "path": "${USER_HOME}/Desktop/baoyu-skills/skills/baoyu-diagram",
     "note": "External source — target skill does not exist yet in ~/.hermes/skills/"
   },
   "relationships": {

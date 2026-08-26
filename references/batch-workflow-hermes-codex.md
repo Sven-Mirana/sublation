@@ -102,7 +102,7 @@
 所有批量任务通过三方群聊桥（见 `references/three-party-chat-bridge.md`）发 Codex：
 
 ```
-POST http://192.168.1.46:8787/api/messages
+POST http://127.0.0.1:8787/api/messages
 {"speaker":"hermes","audience":"codex","kind":"message","text":"批次内容..."}
 ```
 

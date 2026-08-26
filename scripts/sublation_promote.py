@@ -13,6 +13,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import routing_gate
+
 import sublation_run
 import sublation_receipt
 
@@ -366,7 +368,7 @@ def validate_item(
     report_item: dict[str, Any],
     decision: dict[str, Any],
     allowed_targets: dict[str, Path],
-) -> tuple[Path, Path, Path]:
+) -> tuple[Path, Path, Path, dict[str, Any]]:
     item_id = str(item["item_id"])
     if decision.get("decision") != "approve":
         raise ValueError(f"{item_id} is not approved")
@@ -389,9 +391,34 @@ def validate_item(
         raise ValueError(f"{item_id} candidate tree changed after report")
     if report_item.get("patch_hash") != sublation_run.sha256(patch.read_bytes()):
         raise ValueError(f"{item_id} patch hash changed after report")
+    manifest_path = candidate / "manifest.json"
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        raise ValueError(f"{item_id} promotion requires candidate/manifest.json")
+    manifest = sublation_run.read_json(manifest_path)
+    routing_errors = routing_gate.promotion_errors(candidate, manifest)
+    if routing_errors:
+        raise ValueError(f"{item_id} routing promotion gate failed: {'; '.join(routing_errors)}")
     if not report_item.get("target_baseline_hash"):
         raise ValueError(f"{item_id} target baseline hash was not recorded")
-    return target, candidate, patch
+    return target, candidate, patch, manifest
+
+
+def routing_promotion_binding(
+    manifest: dict[str, Any], report_item: dict[str, Any]
+) -> dict[str, Any]:
+    """Bind the precommitted shadow key and candidate snapshot into the journal."""
+
+    routing = manifest.get("routing")
+    if not isinstance(routing, dict):
+        raise ValueError("routing promotion binding requires manifest.routing")
+    return {
+        "candidate_id": manifest.get("candidate_id"),
+        "candidate_tree_hash": report_item.get("candidate_tree_hash"),
+        "routing_metadata_sha256": routing.get("metadata_sha256"),
+        "routing_attestation_key_id": routing.get("attestation_key_id"),
+        "routing_attestation_key_sha256": routing.get("attestation_key_sha256"),
+        "routing_index_mode": routing.get("index_mode"),
+    }
 
 
 def expected_post_hash(rollback_copy: Path, patch: Path) -> str:
@@ -490,7 +517,10 @@ def execute_one(
     decision = approval["decisions"].get(item_id)
     if not isinstance(decision, dict):
         raise ValueError(f"approval decision missing for {item_id}")
-    target, _candidate, patch = validate_item(item, report_item, decision, allowed_targets)
+    target, candidate, patch, candidate_manifest = validate_item(
+        item, report_item, decision, allowed_targets
+    )
+    routing_binding = routing_promotion_binding(candidate_manifest, report_item)
     if decision.get("execution") == "succeeded":
         current_hash = sublation_run.tree_hash(target)
         recorded_post_hash = str(decision.get("post_tree_hash") or "")
@@ -510,7 +540,11 @@ def execute_one(
                 approval,
                 report_item,
                 event_type="promotion_state_recovered",
-                payload={"item_id": item_id, "post_tree_hash": decision.get("post_tree_hash")},
+                payload={
+                    "item_id": item_id,
+                    "post_tree_hash": decision.get("post_tree_hash"),
+                    **routing_binding,
+                },
             )
         return {"item_id": item_id, "idempotent": True, "status": "succeeded"}
 
@@ -537,7 +571,12 @@ def execute_one(
                 approval,
                 report_item,
                 event_type="promotion_recovered",
-                payload={"item_id": item_id, "post_tree_hash": current_hash, "rollback_path": str(rollback_dir)},
+                payload={
+                    "item_id": item_id,
+                    "post_tree_hash": current_hash,
+                    "rollback_path": str(rollback_dir),
+                    **routing_binding,
+                },
             )
             return {"item_id": item_id, "idempotent": True, "status": "succeeded", "recovered": True}
         if current_hash != baseline_hash:
@@ -560,6 +599,7 @@ def execute_one(
                     "rolled_back": True,
                     "restored_tree_hash": restored_hash,
                     "boundary": "Unexpected partial state was restored from rollback evidence.",
+                    **routing_binding,
                 },
             )
             raise ValueError(decision["error"])
@@ -598,6 +638,7 @@ def execute_one(
             "expected_post_hash": expected_hash,
             "rollback_path": str(rollback_dir),
             "authorization_event_ids": [event["event_id"] for event in approval.get("events", [])],
+            **routing_binding,
         },
     )
 
@@ -634,6 +675,7 @@ def execute_one(
                 "rollback_path": str(rollback_dir),
                 "rolled_back": rolled_back,
                 "restored_tree_hash": restored_hash,
+                **routing_binding,
             },
         )
         raise
@@ -653,6 +695,7 @@ def execute_one(
             "target": str(target),
             "post_tree_hash": post_hash,
             "rollback_path": str(rollback_dir),
+            **routing_binding,
         },
     )
     return {
