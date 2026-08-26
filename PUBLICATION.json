@@ -1,6 +1,6 @@
 {
   "schema_version": "skill-sublation.github-publication-plan.v2",
-  "state": "AUTHORIZED_PENDING_REMOTE_WRITE",
+  "state": "COMPLETED_READBACK_VERIFIED",
   "prepared_at": "2026-08-26T07:32:45Z",
   "repository": "Sven-Mirana/sublation",
   "visibility": "public",
@@ -37,7 +37,7 @@
     "asset_uploaded": false,
     "remote_readback_verified": false
   },
-  "postcondition": "Record actual remote identifiers only in a post-tag REMOTE-PUBLICATION-RECEIPT.json after API readback.",
+  "postcondition": "Satisfied by REMOTE-PUBLICATION-RECEIPT.json after independent API readback.",
   "remaining_boundaries": {
     "skillhub_cn_lite_uploaded_by_this_workflow": false,
     "automatic_installation": false,
@@ -46,5 +46,21 @@
     "watcher_launchd_or_cron_enabled": false,
     "observation_window_closed": false,
     "court_submission": false
+  },
+  "completion": {
+    "verified_at": "2026-08-26T07:51:48Z",
+    "receipt": "REMOTE-PUBLICATION-RECEIPT.json",
+    "main_commit_sha": "70b40a32dd23c0095b0059c0de84c1692c6dfeb7",
+    "tag_object_sha": "bb3e57f8dabeb0af76670240771cb987bed79161",
+    "peeled_commit_sha": "70b40a32dd23c0095b0059c0de84c1692c6dfeb7",
+    "release_id": 376958299,
+    "release_url": "https://github.com/Sven-Mirana/sublation/releases/tag/v5.0.0",
+    "asset_id": 530467869,
+    "asset_digest": "sha256:1a13d4ff07526873564c9fa21b15ecdfa87eae8e6a240951bc10367e88f8110a",
+    "main_updated": true,
+    "tag_created": true,
+    "release_created": true,
+    "asset_uploaded": true,
+    "remote_readback_verified": true
   }
 }
