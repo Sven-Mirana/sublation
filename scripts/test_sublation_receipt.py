@@ -126,7 +126,7 @@ class SublationReceiptTests(unittest.TestCase):
             self.run_dir,
             "quadchat",
             "report-message-1",
-            ["approver"],
+            ["用户"],
             sender_actor="hermes",
             idempotency_key="receipt-report-message-1",
             adapter_evidence_path=str(delivery_evidence),
@@ -139,7 +139,7 @@ class SublationReceiptTests(unittest.TestCase):
             "adapter_id": str(kwargs.pop("adapter_id", "quadchat-local-test")),
             "channel": str(kwargs.pop("channel", "quadchat")),
             "event_id": event_id,
-            "sender_id": str(kwargs.pop("sender_id", "approver")),
+            "sender_id": str(kwargs.pop("sender_id", "用户")),
             "in_reply_to": str(kwargs.pop("in_reply_to", "report-message-1") or ""),
             "message": message,
             "received_at": "2026-07-10T00:00:00+00:00",
@@ -322,12 +322,6 @@ class SublationReceiptTests(unittest.TestCase):
             {"A1": "approve", "A3": "approve"},
         )
 
-    def test_approval_code_cannot_be_parsed_as_an_item_id(self) -> None:
-        self.assertEqual(
-            sublation_receipt.parse_decisions("SR-A167602F 准A1", ["A1"]),
-            {"A1": "approve"},
-        )
-
     def test_item_between_conflicting_actions_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "ambiguous decision"):
             sublation_receipt.parse_decisions("批准 A1 暂缓", ["A1", "A2"])
@@ -442,13 +436,46 @@ class SublationReceiptTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown item"):
             self.apply("A9批准", "user-7")
 
+    def test_approval_code_hex_fragment_is_not_an_item_id(self) -> None:
+        for code in ("SR-A79F1C2D", "SR-A7912345"):
+            with self.subTest(code=code):
+                self.assertEqual(
+                    sublation_receipt.parse_report_decisions(f"{code} 准A1", ["A1"], code),
+                    {"A1": "approve"},
+                )
+                with self.assertRaisesRegex(ValueError, "unknown item"):
+                    sublation_receipt.parse_report_decisions(f"{code} 准A9", ["A1"], code)
+
+    def test_approval_cache_replay_strips_the_same_verified_code(self) -> None:
+        code = "SR-A7912345"
+        report = {
+            "approval_code": code,
+            "plain_report_sha256": "sha256:report-body",
+            "approval_items": [{"item_id": "A1"}],
+        }
+        approval = {
+            "report_body_hash": "sha256:report-body",
+            "events": [
+                {
+                    "event_id": "event-code-collision",
+                    "message": f"{code} 准A1",
+                    "parsed": {"A1": "approve"},
+                    "report_body_hash": "sha256:report-body",
+                }
+            ],
+            "decisions": {"A1": {"decision": "approve", "event_id": "event-code-collision"}},
+            "authorized_scope": ["A1"],
+            "state": "APPROVED_PENDING_EXECUTION",
+        }
+        sublation_receipt.validate_cached_approval(report, approval)
+
     def test_wrong_channel_or_reply_binding_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "binding"):
             self.apply("全部批准", "user-8", channel="feishu")
         with self.assertRaisesRegex(ValueError, "binding"):
             self.apply("全部批准", "user-9", in_reply_to="old-message")
         with self.assertRaisesRegex(ValueError, "sender binding"):
-            self.apply("全部批准", "user-wrong-sender", sender_id="not-approver")
+            self.apply("全部批准", "user-wrong-sender", sender_id="not-用户")
 
     def test_missing_in_reply_to_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "missing fields: in_reply_to"):

@@ -13,6 +13,8 @@ import tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 
+import routing_gate
+
 
 def check(name: str, passed: bool, detail: str, severity: str = "required") -> dict:
     return {"name": name, "passed": passed, "severity": severity, "detail": detail}
@@ -42,6 +44,80 @@ def collect_hashes(root: Path) -> dict[str, str]:
             continue
         files[path.relative_to(root).as_posix()] = file_hash(path)
     return files
+
+
+def manifest_candidate_files(root: Path) -> dict[str, str]:
+    """Return the v3 candidate payload snapshot without manifest self-reference."""
+
+    return {
+        relative: digest
+        for relative, digest in collect_hashes(root).items()
+        if relative != "manifest.json"
+        and not any(part in {".git", ".hg", ".svn"} for part in Path(relative).parts)
+        and not relative.endswith((".pyo", ".orig", ".bak", "~"))
+    }
+
+
+def manifest_candidate_tree_hash(files: dict[str, str]) -> str:
+    digest = hashlib.sha256()
+    for relative, file_digest in sorted(files.items()):
+        digest.update(relative.encode("utf-8") + b"\0" + file_digest.encode("ascii") + b"\n")
+    return f"sha256:{digest.hexdigest()}"
+
+
+def candidate_snapshot_findings(root: Path, manifest: dict) -> list[str]:
+    """Validate manifest.candidate against current files, excluding manifest.json."""
+
+    if manifest.get("schema_version") != 3:
+        return []
+    candidate = manifest.get("candidate")
+    if not isinstance(candidate, dict):
+        return ["manifest.candidate must be an object"]
+    errors: list[str] = []
+    raw_path = candidate.get("path")
+    try:
+        declared_path = (
+            Path(raw_path).expanduser().resolve()
+            if isinstance(raw_path, str) and raw_path.strip()
+            else None
+        )
+    except (OSError, RuntimeError):
+        declared_path = None
+    if declared_path != root.resolve():
+        errors.append("manifest.candidate.path differs from the audited candidate root")
+
+    declared_files = candidate.get("files")
+    valid_files = (
+        isinstance(declared_files, dict)
+        and "manifest.json" not in declared_files
+        and all(
+            isinstance(relative, str)
+            and relative
+            and isinstance(file_digest, str)
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", file_digest) is not None
+            for relative, file_digest in declared_files.items()
+        )
+    )
+    if not valid_files:
+        return [
+            *errors,
+            "manifest.candidate.files must be a manifest-excluded sha256 map",
+        ]
+    assert isinstance(declared_files, dict)
+    expected_tree_hash = manifest_candidate_tree_hash(declared_files)
+    if candidate.get("tree_hash") != expected_tree_hash:
+        errors.append("manifest.candidate.tree_hash does not match manifest.candidate.files")
+    current_files = manifest_candidate_files(root)
+    changed = sorted(
+        relative
+        for relative in set(declared_files) | set(current_files)
+        if declared_files.get(relative) != current_files.get(relative)
+    )
+    if changed:
+        errors.append(
+            "manifest.candidate.files is stale: " + format_paths(changed)
+        )
+    return errors
 
 
 def is_metadata_path(rel: str) -> bool:
@@ -1085,33 +1161,77 @@ def empirical_scorecard_findings(manifest: dict) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
-def strict_checks(root: Path, manifest: dict | None) -> list[dict]:
+def strict_checks(
+    root: Path,
+    manifest: dict | None,
+    *,
+    routing_attestation_key: Path | None = None,
+) -> list[dict]:
     if not isinstance(manifest, dict):
         return [
             check("strict_manifest_available", False, "manifest required for strict checks"),
         ]
 
+    raw_validation = manifest.get("validation")
+    validation_shape_errors = (
+        ["validation must be an object"]
+        if "validation" in manifest and not isinstance(raw_validation, dict)
+        else []
+    )
+    safe_manifest = (
+        manifest
+        if isinstance(raw_validation, dict) or "validation" not in manifest
+        else {**manifest, "validation": {}}
+    )
     residual_labels = residual_candidate_label_lines(root)
     patch_format_errors = patch_diff_format_errors(root / "PATCH.diff")
-    patch_apply_errors = patch_apply_check_errors(manifest, root / "PATCH.diff")
-    runtime_changes = spec_patch_runtime_changes(manifest, root)
-    promoted_manifest = is_promoted_manifest(manifest)
-    stale_paths = [] if promoted_manifest else stale_baseline_paths(manifest)
-    post_promotion_drift = post_promotion_drift_paths(manifest) if promoted_manifest else []
-    consistency_errors = manifest_consistency_errors(manifest)
-    relationship_errors = relationship_consistency_errors(manifest)
-    external_eval_errors = external_evaluation_errors(manifest, root)
-    rights_errors, rights_warnings = rights_provenance_findings(manifest)
-    safety_errors, safety_warnings = post_promotion_safety_findings(manifest)
-    scorecard_errors, scorecard_warnings = empirical_scorecard_findings(manifest)
-    value_delta_errors, value_delta_warnings = value_delta_findings(manifest)
-    pre_report_errors, pre_report_warnings = pre_promotion_report_findings(manifest)
-    decision_history_errors, decision_history_warnings = decision_history_findings(manifest)
-    reproduction_errors, reproduction_warnings = independent_reproduction_findings(manifest)
-    rejected_alternative_errors, rejected_alternative_warnings = rejected_alternatives_findings(manifest)
-    redaction_errors, redaction_warnings = redacted_reporting_findings(manifest)
+    patch_apply_errors = patch_apply_check_errors(safe_manifest, root / "PATCH.diff")
+    runtime_changes = spec_patch_runtime_changes(safe_manifest, root)
+    promoted_manifest = is_promoted_manifest(safe_manifest)
+    stale_paths = [] if promoted_manifest else stale_baseline_paths(safe_manifest)
+    post_promotion_drift = post_promotion_drift_paths(safe_manifest) if promoted_manifest else []
+    consistency_errors = [*validation_shape_errors, *manifest_consistency_errors(safe_manifest)]
+    candidate_snapshot_errors = candidate_snapshot_findings(root, safe_manifest)
+    relationship_errors = relationship_consistency_errors(safe_manifest)
+    external_eval_errors = external_evaluation_errors(safe_manifest, root)
+    rights_errors, rights_warnings = rights_provenance_findings(safe_manifest)
+    safety_errors, safety_warnings = post_promotion_safety_findings(safe_manifest)
+    scorecard_errors, scorecard_warnings = empirical_scorecard_findings(safe_manifest)
+    value_delta_errors, value_delta_warnings = value_delta_findings(safe_manifest)
+    pre_report_errors, pre_report_warnings = pre_promotion_report_findings(safe_manifest)
+    decision_history_errors, decision_history_warnings = decision_history_findings(safe_manifest)
+    reproduction_errors, reproduction_warnings = independent_reproduction_findings(safe_manifest)
+    rejected_alternative_errors, rejected_alternative_warnings = rejected_alternatives_findings(safe_manifest)
+    redaction_errors, redaction_warnings = redacted_reporting_findings(safe_manifest)
+    routing_errors, routing_warnings = routing_gate.metadata_findings(root, safe_manifest)
+    validation = safe_manifest.get("validation", {})
+    routing_closure_errors = (
+        routing_gate.closure_errors(
+            root,
+            safe_manifest,
+            attestation_key=routing_attestation_key,
+        )
+        if validation.get("status") == "closed"
+        else []
+    )
 
     return [
+        check(
+            "strict_routing_metadata",
+            not routing_errors,
+            "; ".join(routing_errors) if routing_errors else "routing metadata is self-consistent or absent",
+        ),
+        check(
+            "strict_routing_metadata_review",
+            not routing_warnings,
+            "; ".join(routing_warnings) if routing_warnings else "no routing metadata review warnings",
+            "warning",
+        ),
+        check(
+            "strict_routing_observation_closure",
+            not routing_closure_errors,
+            "; ".join(routing_closure_errors) if routing_closure_errors else "routing observation closure gate is satisfied or not applicable",
+        ),
         check(
             "strict_no_residual_candidate_labels",
             not residual_labels,
@@ -1137,11 +1257,18 @@ def strict_checks(root: Path, manifest: dict | None) -> list[dict]:
             not stale_paths,
             "skipped after promotion; formal_post_promotion checked" if promoted_manifest else format_paths(stale_paths),
         ),
-        formal_post_promotion_check(manifest, promoted_manifest, post_promotion_drift),
+        formal_post_promotion_check(safe_manifest, promoted_manifest, post_promotion_drift),
         check(
             "strict_manifest_consistency",
             not consistency_errors,
             "; ".join(consistency_errors) if consistency_errors else "manifest validation fields are self-consistent",
+        ),
+        check(
+            "strict_candidate_snapshot_current",
+            not candidate_snapshot_errors,
+            "; ".join(candidate_snapshot_errors)
+            if candidate_snapshot_errors
+            else "manifest candidate path/files/tree_hash match the manifest-excluded current payload",
         ),
         check(
             "strict_relationships_consistency",
@@ -1263,6 +1390,11 @@ def main() -> int:
                         help="run strict content-quality checks (default)")
     parser.add_argument("--no-strict", dest="strict", action="store_false",
                         help="skip strict content-quality checks")
+    parser.add_argument(
+        "--routing-attestation-key",
+        type=Path,
+        help="local 0600 HMAC key required to verify a closed routing observation",
+    )
     args = parser.parse_args()
 
     root = Path(args.candidate_path).expanduser().resolve()
@@ -1275,7 +1407,8 @@ def main() -> int:
         except json.JSONDecodeError as exc:
             manifest_error = str(exc)
 
-    validation = manifest.get("validation", {}) if isinstance(manifest, dict) else {}
+    raw_validation = manifest.get("validation") if isinstance(manifest, dict) else None
+    validation = raw_validation if isinstance(raw_validation, dict) else {}
     promoted = bool(validation.get("promoted") or validation.get("status") in {"promoted", "observation_window", "closed"})
     pyc_files = [p for p in root.rglob("*") if "__pycache__" in p.parts or p.suffix == ".pyc"] if root.exists() else []
 
@@ -1292,6 +1425,17 @@ def main() -> int:
         check("rationale_present", (root / "RATIONALE.md").exists(), "RATIONALE.md exists", "recommended"),
         check("evidence_present", (root / "EVIDENCE.md").exists(), "EVIDENCE.md exists", "recommended"),
         check("patch_present", (root / "PATCH.diff").exists(), "PATCH.diff exists", "recommended"),
+        check(
+            "candidate_materialized",
+            bool(
+                isinstance(manifest, dict)
+                and manifest.get("scope", {}).get("changes")
+                and (root / "PATCH.diff").exists()
+                and (root / "PATCH.diff").read_text(encoding="utf-8", errors="replace").strip()
+            ),
+            "candidate declares scope.changes and has a nonempty PATCH.diff",
+            "recommended",
+        ),
         check("no_bytecode_artifacts", not pyc_files, f"{len(pyc_files)} bytecode artifacts found"),
         check(
             "promotion_record_complete",
@@ -1300,7 +1444,13 @@ def main() -> int:
         ),
     ]
     if args.strict:
-        checks.extend(strict_checks(root, manifest))
+        checks.extend(
+            strict_checks(
+                root,
+                manifest,
+                routing_attestation_key=args.routing_attestation_key,
+            )
+        )
 
     failed_required = [item for item in checks if item["severity"] == "required" and not item["passed"]]
     failed_recommended = [item for item in checks if item["severity"] != "required" and not item["passed"]]

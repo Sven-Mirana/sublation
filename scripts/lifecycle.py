@@ -8,6 +8,8 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+
+import routing_gate
 from typing import Any
 
 
@@ -536,6 +538,17 @@ def close_observation(args: argparse.Namespace) -> int:
         raise SystemExit(f"manifest is not in observation_window: status={status!r}")
     if not validation.get("promoted_by") or not validation.get("promoted_at"):
         raise SystemExit("observation_window closure requires promoted_by/promoted_at")
+    routing_errors = routing_gate.closure_errors(
+        manifest_path.parent.resolve(),
+        manifest,
+        attestation_key=(
+            Path(args.routing_attestation_key)
+            if args.routing_attestation_key
+            else None
+        ),
+    )
+    if routing_errors:
+        raise SystemExit("routing observation closure blocked: " + "; ".join(routing_errors))
 
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     validation.update(
@@ -600,6 +613,10 @@ def main() -> int:
     close_obs_parser.add_argument("--reason", required=True)
     close_obs_parser.add_argument("--evidence", action="append", default=[])
     close_obs_parser.add_argument("--reviewed-by", default="none", choices=("none", "hermes", "codex", "both", "claude-code", "all", "configured", "user-waived"))
+    close_obs_parser.add_argument(
+        "--routing-attestation-key",
+        help="local 0600 HMAC key required to close a routing observation window",
+    )
     close_obs_parser.add_argument("--dry-run", action="store_true")
     close_obs_parser.set_defaults(func=close_observation)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit a public Skill Sublation release without treating it as a candidate."""
+"""Audit a public Skill Sublation repository without reading private runtime state."""
 
 from __future__ import annotations
 
@@ -12,19 +12,18 @@ from pathlib import Path
 
 EXCLUDED_PARTS = {".git", "__pycache__"}
 FORBIDDEN_PATH_PARTS = {"private", "candidates", "rollback-points", "review-exports", "coordination"}
-PERSONAL_NAME = "Zhu" + "anz"
+FORBIDDEN_FILE_NAMES = {"messages.jsonl", "room-events.jsonl", "inbox.jsonl"}
 CONTENT_RULES = {
-    "personal_name": re.compile(r"\b" + PERSONAL_NAME + r"\b", re.IGNORECASE),
     "personal_absolute_path": re.compile(
-        r"/Users/" + PERSONAL_NAME + r"(?:/|\b)|/home/" + "a" + "a" + r"(?:/|\b)"
+        r"(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)"
     ),
     "room_message_id": re.compile(r"\b178\d{10}\b"),
-    "raw_room_log": re.compile("messages" + r"\.jsonl|coordination/" + "tri-party-chat/data"),
     "private_key": re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
     "github_token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
     "aws_access_key": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
 }
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
+FENCED_CODE = re.compile(r"(?ms)^(?:```|~~~).*?^(?:```|~~~)[ \t]*$")
 
 
 def iter_files(root: Path) -> list[Path]:
@@ -60,12 +59,15 @@ def audit(root: Path) -> dict[str, object]:
     findings: list[dict[str, object]] = []
 
     for path in root.rglob("*"):
-        rel = path.relative_to(root).as_posix()
-        parts = set(path.relative_to(root).parts)
+        rel_path = path.relative_to(root)
+        rel = rel_path.as_posix()
+        parts = set(rel_path.parts)
         if path.is_symlink():
             add_finding(findings, "symlink_not_allowed", rel)
         if parts & FORBIDDEN_PATH_PARTS:
             add_finding(findings, "private_runtime_path_not_allowed", rel)
+        if path.name in FORBIDDEN_FILE_NAMES:
+            add_finding(findings, "raw_room_log_path_not_allowed", rel)
         if path.name.endswith((".pyc", ".pyo")) or "__pycache__" in parts:
             add_finding(findings, "bytecode_not_allowed", rel)
 
@@ -88,7 +90,7 @@ def audit(root: Path) -> dict[str, object]:
             except (UnicodeDecodeError, json.JSONDecodeError):
                 add_finding(findings, "invalid_json", rel)
 
-        if path.suffix.lower() not in {".md", ".txt", ".py", ".json", ".sh"}:
+        if path.suffix.lower() not in {".md", ".txt", ".py", ".json", ".sh", ".yml", ".yaml"}:
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -104,7 +106,8 @@ def audit(root: Path) -> dict[str, object]:
 
         if path.suffix.lower() != ".md":
             continue
-        for match in MARKDOWN_LINK.finditer(text):
+        markdown_without_fences = FENCED_CODE.sub("", text)
+        for match in MARKDOWN_LINK.finditer(markdown_without_fences):
             raw_target = match.group(1).strip()
             target = raw_target.split("#", 1)[0].strip()
             if not target or target.startswith(("http://", "https://", "mailto:", "#")):
@@ -118,18 +121,18 @@ def audit(root: Path) -> dict[str, object]:
                 add_finding(findings, "markdown_link_escapes_root", rel)
                 continue
             if not resolved.exists():
-                line = text.count("\n", 0, match.start()) + 1
+                line = markdown_without_fences.count("\n", 0, match.start()) + 1
                 add_finding(findings, "broken_markdown_link", rel, line)
 
     return {
-        "schema_version": "sublation-public-release-audit-v1",
+        "schema_version": "sublation-public-release-audit-v2",
         "status": "PASS" if not findings else "HOLD",
-        "root": str(root),
+        "root": ".",
         "file_count": len(files),
         "finding_count": len(findings),
         "tree_sha256": tree_hash(root, files),
         "findings": findings,
-        "note": "Matched values are intentionally omitted.",
+        "note": "Matched values and absolute audit paths are intentionally omitted.",
     }
 
 

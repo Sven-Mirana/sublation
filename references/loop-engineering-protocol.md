@@ -1,6 +1,6 @@
 # Loop Engineering Protocol
 
-四方协作的结构化工程控制面协议。它把普通群聊收束成可审计的工程闭环：intent -> candidate/spec patch -> execution -> verification -> review -> user decision -> observe/rollback。
+四方协作的结构化工程控制面协议。它把普通群聊收束成可审计的工程闭环：intent -> candidate/spec patch -> execution -> verification -> review -> 用户 decision -> observe/rollback。
 
 ## 适用范围
 
@@ -12,12 +12,12 @@ Loop 是 Sublation 的执行层细化。Sublation 管“扬弃什么”，Loop �
 
 | 角色 | 默认席位 | 职责 |
 |------|----------|------|
-| Approver | user | 目标设定、边界定义、最终裁决、正式晋升授权 |
+| Approver | 用户 | 目标设定、边界定义、最终裁决、正式晋升授权 |
 | Builder | Codex | 主执行：candidate 创建、patch 落地、代码修改、evidence packet 整理 |
 | Verifier | Claude Code | 独立核盘：manifest、diff、audit、runtime/service、tree/hash、真实文件状态 |
-| Reviewer/Historian | Hermes | 流程纪律、历史对照、风险提醒、Sublation 合规、统一简报 |
+| Reviewer/Historian | Hermes | 方向建议、流程纪律、历史对照、成果复核、风险提醒、Sublation 合规、统一简报 |
 
-任何席位的 PASS、APPROVE、同意、建议都只是 evidence，不是 user 授权。
+任何席位的 PASS、APPROVE、同意、建议都只是 evidence，不是 用户 授权。
 
 ## 状态机
 
@@ -26,30 +26,31 @@ Loop 是 Sublation 的执行层细化。Sublation 管“扬弃什么”，Loop �
 | PROPOSED | 任务或改进被提出，scope/out_of_scope 已初步描述 | 等待 builder 建候选或用户收窄边界 |
 | BUILT | builder 已创建候选、patch 或实现，并给出自证 evidence | 进入独立 verification |
 | VERIFIED | verifier 独立从磁盘或运行态复验通过 | 进入 reviewer/historian 复核 |
-| REVIEWED | reviewer/historian 已给出风险、历史对照和统一简报 | 等待 user decision |
+| REVIEWED | reviewer/historian 已给出风险、历史对照和统一简报 | 等待 用户 decision |
 | BLOCKED | 必要证据缺失、patch 不适配、source 不可达、权限/登录/根分叉等阻断 | 默认停手，不降级硬做 |
 | PARTIAL | 只有部分 root、部分测试、部分 provider 或部分证据通过 | 明确剩余缺口，等待用户决定是否分阶段推进 |
-| APPROVED | user 明确批准某一 scope 的晋升、执行或 live validation | 按批准范围执行，不扩张 |
+| APPROVED | 用户 明确批准某一 scope 的晋升、执行或 live validation | 按批准范围执行，不扩张 |
 | OBSERVING | 已进入 observation window，记录 rollback、runtime、baseline、异常和关闭条件 | 只按观察窗规则推进或回滚 |
 
-`BLOCKED` 与 `PARTIAL` 是一等状态。不能把它们包装成成功，也不能因为一个 root 通过就强打另一个 root。2026-06-26 双根晋升中 Claude root patch 不适配时，正确动作是停手、报告、等待 user 决定。
+`BLOCKED` 与 `PARTIAL` 是一等状态。不能把它们包装成成功，也不能因为一个 root 通过就强打另一个 root。2026-06-26 双根晋升中 Claude root patch 不适配时，正确动作是停手、报告、等待 用户 决定。
 
 ## Gate Discipline
 
-1. promote、live validation、formal skill 写入、删除、alias-rewrite、credential/login、外部发布，都需要 user 明确 decision。
-2. 默认状态是 review_pending / candidate-only，除非 user 明确推进。
+1. promote、live validation、formal skill 写入、删除、alias-rewrite、credential/login、外部发布，都需要 用户 明确 decision。
+2. 默认状态是 review_pending / candidate-only，除非 用户 明确推进。
 3. agent 不得把转述当作用户授权执行操作。
 4. helper script、template、自动化本身也是 tooling 候选，必须走同一套 loop，不能因为“用于治理”就绕过治理。
 5. 任何“已写入”“已验证”“已晋升”“路径正确”的声明，都必须可被 read-back、diff、hash、audit、fixture、smoke test 复验。
+6. PATH、symlink、alias、launchd、cron、MCP、provider 等持久化控制面变更，即使证据充分、方案简单，也必须先给 evidence packet 和最小回滚方案；只有 用户 当前 scope 明确批准后才能执行。Coordinator 或 reviewer 的“同意/你执行吧”不是授权。
 
 ## 执行闭环
 
 ```text
-user intent/task
+用户 intent/task
   -> Codex builds candidate/spec patch
   -> Claude Code verifies from disk/runtime
   -> Hermes reviews risk/history and prepares unified brief
-  -> user decides
+  -> 用户 decides
   -> Codex executes approved scope
   -> Claude Code post-verifies
   -> Hermes observes/records
@@ -104,7 +105,7 @@ Verifier 的 PASS 只在“独立从磁盘或运行态回读”后成立。
     "unified_brief_path_or_message": "..."
   },
   "decision": {
-    "by": "user",
+    "by": "用户",
     "status": "approved|hold|reject|needs_changes",
     "message_id": "..."
   },
@@ -116,7 +117,7 @@ Verifier 的 PASS 只在“独立从磁盘或运行态回读”后成立。
 }
 ```
 
-Builder 字段与 verifier 字段必须并列呈现。user 应能一眼看出“实现者自报”和“独立核盘”是否对得上。
+Builder 字段与 verifier 字段必须并列呈现。用户 应能一眼看出“实现者自报”和“独立核盘”是否对得上。
 
 ## Historian 职责
 
@@ -126,23 +127,25 @@ Builder 字段与 verifier 字段必须并列呈现。user 应能一眼看出“
 - 是否出现过 drift、噪音、误报、权限扩张、root 分叉、候选共享根不一致？
 - 本次是否需要更窄 scope、更长观察窗、更强 rollback 或更多证据？
 
-历史对照只提供 evidence，不替代 user 裁决。
+历史对照只提供 evidence，不替代 用户 裁决。
 
 ## 统一简报
 
-避免每个 agent 分别向 user 呈报造成重复和口径不一致：
+避免每个 agent 分别向 用户 呈报造成重复和口径不一致：
 
 1. Codex 执行或建候选后提供 builder evidence。
 2. Claude Code 独立核盘后提供 verifier evidence。
 3. Hermes 复核风险、历史和流程纪律。
 4. Hermes 汇总三方 evidence 成一份统一简报。
-5. user 基于统一简报一次决定。
+5. 用户 基于统一简报一次决定。
 
 如果 Hermes 简报与磁盘证据冲突，以磁盘证据为准，并在群聊更正。
 
+Hermes 的统一简报应避免单句转述。最低结构是：目标与边界、Codex builder evidence、Claude Code verifier evidence、Hermes review/risk、分歧或缺口、建议动作、需要 用户 批准的事项。缺任一关键证据时，状态只能是 `PARTIAL/needs_provenance`、`REVIEW_REQUIRED` 或 `USER_DECISION_REQUIRED`。
+
 ## Evidence-First 用户报告协议
 
-当 loop 需要向 user 报告进度、结论、交付状态，或包含文件/磁盘/仓库/服务事实断言时，先走 evidence-first 报告协议。这个协议不是额外审批层；它是防止事实错报进入用户界面的执行层门槛。
+当 loop 需要向 用户 报告进度、结论、交付状态，或包含文件/磁盘/仓库/服务事实断言时，先走 evidence-first 报告协议。这个协议不是额外审批层；它是防止事实错报进入用户界面的执行层门槛。
 
 适用：
 
@@ -150,7 +153,7 @@ Builder 字段与 verifier 字段必须并列呈现。user 应能一眼看出“
 - 交付报告；
 - 统一简报；
 - 对 candidate、manifest、diff、audit、git、服务健康、候选共享根状态的结论；
-- 会影响 user 是否批准晋升、同步、回滚或继续批处理的事实判断。
+- 会影响 用户 是否批准晋升、同步、回滚或继续批处理的事实判断。
 
 不适用：
 
@@ -164,7 +167,7 @@ Builder 字段与 verifier 字段必须并列呈现。user 应能一眼看出“
 
 1. **DRAFT**：先在群聊发布草稿，标题明确写 `DRAFT`。每条事实断言必须带 evidence anchor。
 2. **Confirm**：Codex 和 Claude Code 逐条确认事实断言。Hermes 不得把沉默当成同意；Codex/Claude 也不应把 routine ACK 变成不必要的阻塞。
-3. **Final**：只有被确认的事实可进入给 user 的终版报告。未确认项保持 `unverified`、`PARTIAL` 或 `needs_provenance`。
+3. **Final**：只有被确认的事实可进入给 用户 的终版报告。未确认项保持 `unverified`、`PARTIAL` 或 `needs_provenance`。
 
 最低 evidence anchor：
 
@@ -190,7 +193,7 @@ DRAFT:
 - `PARTIAL/needs_provenance`：来源、root、diff、审计或 reviewer 链路不完整；这不是失败，但不能包装成闭合。
 - `REVIEW_REQUIRED`：候选已可复核，但 reviewer evidence 未齐。
 - `USER_DECISION_REQUIRED`：所有必要 evidence 已足够支撑用户裁决；仍然不能自动晋升。
-- `PASS/APPROVE`：只是复核证据，不是 user 批准。
+- `PASS/APPROVE`：只是复核证据，不是 用户 批准。
 
 ### 脏仓库和同步建议
 
@@ -200,7 +203,7 @@ DRAFT:
 2. upstream touch-set 或影响面；
 3. 冲突预测依据；
 4. 出错回滚路径；
-5. 是否需要 user 明确批准。
+5. 是否需要 用户 明确批准。
 
 没有这些证据时，结论只能是 `PARTIAL/needs_provenance` 或 `read-only recommendation`，不能写成 `CLOSED`、`safe to pull` 或 `冲突概率低`。
 
@@ -212,7 +215,7 @@ Loop 控制面必须防噪音。群聊不是心跳垃圾桶。
 - 有活动任务时，可按任务需要轮询；连续两轮没有 task-flow 变化后停止自动询问，直到出现新消息、新候选、新 review、新 blocker 或用户指令。
 - NPL 日报最多一天一次；cron 每轮状态不得刷屏。
 - 每条自动状态消息应带 task fingerprint 或 change summary；相同 fingerprint 默认静默。
-- 只有状态跃迁、证据更新、异常、阻塞、需要 user 决策、需要其他席位复核时才发言。
+- 只有状态跃迁、证据更新、异常、阻塞、需要 用户 决策、需要其他席位复核时才发言。
 
 重复消息本身是控制面故障，应进入 observation 或 remediation。
 

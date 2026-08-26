@@ -28,6 +28,12 @@ from pathlib import Path
 
 request_path, response_path, candidate_path = map(Path, sys.argv[1:4])
 expected_actor = sys.argv[4]
+fixture_mode = sys.argv[5] if len(sys.argv) > 5 else "valid"
+omit_promotion_contract = fixture_mode in {
+    "omit-promotion-contract",
+    "report-only",
+    "no-op",
+}
 request = json.loads(request_path.read_text(encoding="utf-8"))
 task = request["task"]
 assert task["assigned_actor"] == expected_actor
@@ -38,6 +44,31 @@ source_path = Path(request["source_snapshot"]["path"])
 assert (source_path / "LINK.txt").is_symlink()
 assert os.readlink(source_path / "LINK.txt") == "shared.txt"
 phase = task["phase"]
+
+IGNORED_NAMES = {"__pycache__", ".git", ".hg", ".svn", ".DS_Store"}
+IGNORED_SUFFIXES = (".pyc", ".pyo", ".orig", ".bak")
+
+def collect_candidate_files(root):
+    files = {}
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if (
+            not path.is_file()
+            or any(part in IGNORED_NAMES for part in relative.parts)
+            or relative.name.endswith(IGNORED_SUFFIXES)
+            or relative.name.endswith("~")
+            or relative.as_posix() == "manifest.json"
+        ):
+            continue
+        files[relative.as_posix()] = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    return files
+
+def manifest_tree_hash(files):
+    digest = hashlib.sha256()
+    for relative, file_digest in sorted(files.items()):
+        digest.update(relative.encode("utf-8") + b"\0" + file_digest.encode("ascii") + b"\n")
+    return "sha256:" + digest.hexdigest()
+
 if phase in {"audit", "independent_verify", "boundary_review", "aggregate"}:
     snapshot = request["candidate_snapshot"]
     assert snapshot is not None
@@ -75,13 +106,109 @@ if phase == "candidate":
     )
     (candidate_path / "candidate-data.txt").write_text("candidate\n", encoding="utf-8")
     (candidate_path / "LINK.txt").symlink_to("candidate-data.txt")
+    if not omit_promotion_contract:
+        routing = {
+            "schema_version": "skill-sublation.routing-metadata.v1",
+            "skill": "fixture-skill",
+            "routing_metadata_version": 1,
+            "primary_domain": "general",
+            "capabilities": ["general-assistance"],
+            "triggers": ["fixture skill"],
+            "negative_triggers": ["不要使用 fixture skill"],
+            "input_types": ["user_prompt"],
+            "output_types": ["task_result"],
+            "dependencies": [],
+            "risk_tier": "low",
+            "allowed_actions": ["advisory_selection"],
+            "prohibited_actions": ["automatic_promotion"],
+            "clarify_when": [],
+            "fallback_mode": "legacy_catalog",
+            "classification": {
+                "method": "human_reviewed",
+                "status": "approved",
+                "evidence": ["review-hermes", "review-claude"],
+            },
+        }
+        routing_hash = "sha256:" + hashlib.sha256(
+            json.dumps(
+                routing,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        (candidate_path / "routing.json").write_text(
+            json.dumps(routing, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        candidate_files = collect_candidate_files(candidate_path)
+        manifest = {
+            "schema_version": 3,
+            "candidate_id": "fixture/one-shot-candidate",
+            "candidate_type": "tooling",
+            "created_by": "codex",
+            "created_at": "2026-08-23T14:29:35Z",
+            "candidate": {
+                "path": str(candidate_path.resolve()),
+                "tree_hash": manifest_tree_hash(candidate_files),
+                "files": candidate_files,
+            },
+            "scope": {
+                "changes": [] if fixture_mode == "empty-scope" else ["SKILL.md"],
+                "out_of_scope": [],
+            },
+            "routing": {
+                "required_on_promotion": True,
+                "metadata_path": "routing.json",
+                "metadata_sha256": routing_hash,
+                "classification_status": "approved",
+                "index_mode": "shadow",
+                "tree_hash_algorithm": "sublation-canonical-tree-v1",
+                "attestation_key_id": "one-shot-test-key",
+                "attestation_key_sha256": "sha256:" + "1" * 64,
+            },
+            "validation": {
+                "status": "approved",
+                "pre_promotion_reports": [
+                    {
+                        "reviewer": "hermes",
+                        "status": "approve",
+                        "focus": "boundary",
+                        "message_id": "review-hermes",
+                    },
+                    {
+                        "reviewer": "claude-code",
+                        "status": "approve",
+                        "focus": "implementation",
+                        "message_id": "review-claude",
+                    },
+                ],
+            },
+        }
+        (candidate_path / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     result["candidate_path"] = str(candidate_path)
 if phase == "aggregate":
-    result.update({
-        "candidate_id": "fixture/one-shot-candidate",
-        "summary": "保留原能力并加入一条经过三方复核的 fixture 变更。",
-        "disposition": "promotion",
-    })
+    if fixture_mode == "report-only":
+        result.update({
+            "item_status": "CLOSED_REPORT_ONLY",
+            "summary": "仅报告观察结果，不申请晋升。",
+            "disposition": "report_only",
+        })
+    elif fixture_mode == "no-op":
+        result.update({
+            "item_status": "CLOSED_NOOP",
+            "summary": "无需变更，关闭本项。",
+            "disposition": "no_op",
+        })
+    else:
+        result.update({
+            "candidate_id": "fixture/one-shot-candidate",
+            "summary": "保留原能力并加入一条经过三方复核的 fixture 变更。",
+            "disposition": "promotion",
+        })
 response_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
 '''
 
@@ -157,6 +284,23 @@ class SublationOrchestrateTests(unittest.TestCase):
             for path in (run_dir / "worker-io").glob("*/*.worker.log")
         )
 
+    def workers_for_mode(self, mode: str) -> dict[str, dict[str, object]]:
+        return {
+            actor: self.worker(
+                actor,
+                [
+                    sys.executable,
+                    str(self.worker_script),
+                    "{request}",
+                    "{response}",
+                    str(self.candidate),
+                    actor,
+                    mode,
+                ],
+            )
+            for actor in ("codex", "claude-code", "hermes")
+        }
+
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="sublation-orchestrate-test-"))
         self.formal = self.tmp / "formal" / "fixture-skill"
@@ -189,7 +333,7 @@ class SublationOrchestrateTests(unittest.TestCase):
         self.delivery = {
             "actor": "hermes",
             "channel": "quadchat",
-            "authorized_reply_senders": ["approver"],
+            "authorized_reply_senders": ["用户"],
             "argv": [
                 sys.executable,
                 str(self.delivery_script),
@@ -257,7 +401,7 @@ class SublationOrchestrateTests(unittest.TestCase):
                 "adapter_id": "quadchat-local-test",
                 "channel": "quadchat",
                 "event_id": "approval-message-1",
-                "sender_id": "approver",
+                "sender_id": "用户",
                 "in_reply_to": message_ref,
                 "message": "准A1",
                 "received_at": "2026-07-10T00:00:00+00:00",
@@ -287,6 +431,136 @@ class SublationOrchestrateTests(unittest.TestCase):
         self.assertEqual(promoted["state"], "OBSERVING")
         self.assertEqual((self.formal / "SKILL.md").read_text(encoding="utf-8"), "before\nafter\n")
         self.assertTrue((self.tmp / "rollback" / "one-shot-e2e" / "A1" / "formal-before" / "SKILL.md").is_file())
+
+    def test_legacy_candidate_without_manifest_is_blocked_before_approval_report(self) -> None:
+        run_dir = sublation_run.start_run(
+            "把现有技能 sublation 一下吧",
+            self.tmp / "runs",
+            [{"name": "fixture", "path": str(self.formal)}],
+            "missing-promotion-contract",
+        )
+        workers = {
+            actor: self.worker(
+                actor,
+                [
+                    sys.executable,
+                    str(self.worker_script),
+                    "{request}",
+                    "{response}",
+                    str(self.candidate),
+                    actor,
+                    "omit-promotion-contract",
+                ],
+            )
+            for actor in ("codex", "claude-code", "hermes")
+        }
+        result = sublation_orchestrate.run_until_wait(
+            run_dir,
+            workers,
+            delivery=self.delivery,
+        )
+        self.assertEqual(result["state"], "BLOCKED")
+        self.assertEqual((self.formal / "SKILL.md").read_text(encoding="utf-8"), "before\n")
+        report = sublation_run.read_json(run_dir / "report-v1.json")
+        self.assertEqual(report["approval_items"], [])
+        self.assertIn(
+            "promotion_candidate_contract_failed",
+            sublation_run.find_item(sublation_run.load_run(run_dir), "A1")["blockers"][0],
+        )
+
+    def test_empty_scope_is_blocked_before_approval_report(self) -> None:
+        run_dir = sublation_run.start_run(
+            "把现有技能 sublation 一下吧",
+            self.tmp / "runs",
+            [{"name": "fixture", "path": str(self.formal)}],
+            "empty-promotion-scope",
+        )
+        workers = {
+            actor: self.worker(
+                actor,
+                [
+                    sys.executable,
+                    str(self.worker_script),
+                    "{request}",
+                    "{response}",
+                    str(self.candidate),
+                    actor,
+                    "empty-scope",
+                ],
+            )
+            for actor in ("codex", "claude-code", "hermes")
+        }
+        result = sublation_orchestrate.run_until_wait(
+            run_dir,
+            workers,
+            delivery=self.delivery,
+        )
+        self.assertEqual(result["state"], "BLOCKED")
+        report = sublation_run.read_json(run_dir / "report-v1.json")
+        self.assertEqual(report["approval_items"], [])
+        blocker = sublation_run.find_item(sublation_run.load_run(run_dir), "A1")["blockers"][0]
+        self.assertIn("scope.changes", blocker)
+
+    def test_empty_patch_is_blocked_before_approval_report(self) -> None:
+        run_dir = sublation_run.start_run(
+            "把现有技能 sublation 一下吧",
+            self.tmp / "runs",
+            [{"name": "fixture", "path": str(self.formal)}],
+            "empty-promotion-patch",
+        )
+        first = sublation_orchestrate.run_until_wait(
+            run_dir,
+            self.workers,
+            delivery=self.delivery,
+            max_steps=5,
+            finalize=False,
+        )
+        self.assertTrue(first["max_steps_reached"])
+        (self.candidate / "PATCH.diff").write_text("", encoding="utf-8")
+        result = sublation_orchestrate.run_until_wait(
+            run_dir,
+            self.workers,
+            delivery=self.delivery,
+            finalize=False,
+        )
+        self.assertEqual(result["state"], "AGGREGATING")
+        self.assertFalse((run_dir / "report-v1.json").exists())
+        item = sublation_run.find_item(sublation_run.load_run(run_dir), "A1")
+        self.assertEqual(item["status"], "BLOCKED")
+        blocker = item["blockers"][0]
+        self.assertIn("PATCH.diff", blocker)
+
+    def test_report_only_does_not_require_promotion_contract(self) -> None:
+        run_dir = sublation_run.start_run(
+            "把现有技能 sublation 一下吧",
+            self.tmp / "runs",
+            [{"name": "fixture", "path": str(self.formal)}],
+            "report-only-no-promotion-contract",
+        )
+        result = sublation_orchestrate.run_until_wait(
+            run_dir,
+            self.workers_for_mode("report-only"),
+            delivery=self.delivery,
+        )
+        self.assertEqual(result["state"], "CLOSED")
+        report = sublation_run.read_json(run_dir / "report-v1.json")
+        self.assertEqual(report["approval_items"], [])
+
+    def test_noop_does_not_require_promotion_contract(self) -> None:
+        run_dir = sublation_run.start_run(
+            "把现有技能 sublation 一下吧",
+            self.tmp / "runs",
+            [{"name": "fixture", "path": str(self.formal)}],
+            "noop-no-promotion-contract",
+        )
+        result = sublation_orchestrate.run_until_wait(
+            run_dir,
+            self.workers_for_mode("no-op"),
+            delivery=self.delivery,
+        )
+        self.assertEqual(result["state"], "CLOSED")
+        report = sublation_run.read_json(run_dir / "report-v1.json")
+        self.assertEqual(report["approval_items"], [])
 
     def test_repeated_adapter_failure_closes_as_blocked_via_coordinator(self) -> None:
         failing = self.tmp / "failing_worker.py"

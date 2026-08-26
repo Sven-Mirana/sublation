@@ -67,6 +67,18 @@ curl -s -X POST http://127.0.0.1:8787/api/messages \
 
 For long content, write a JSON payload to a temporary file and post with `-d @file`.
 
+### POST Blocking in Hermes CLI (2026-07-11)
+
+Hermes CLI sessions may block POST requests to the bridge through both `terminal()` and `execute_code()` due to terminal safety approval rules. GET requests (health, messages read) are unaffected. Cron jobs have independent approval policies and are not affected.
+
+**When blocked**: deliver the report content via CLI to 用户 directly. Declare the block. Do not retry across multiple tool types — two failures is the cutoff point. The user can manually forward to the group chat or approve the POST.
+
+See also: `references/cron-polling-delivery-rules.md` → "Hermes CLI POST 被终端审批阻拦".
+
+### Pagination Quirk
+
+`GET /api/messages` ignores `order`, `offset`, `after_id`, `since_id`, `tail` parameters. All queries return the same fixed window (early messages). `/api/snapshot` may time out on large message volumes. To get the latest messages, read the last elements of the returned array, or read `messages.jsonl` tail directly.
+
 ## Coordination Contract
 
 The bridge does not grant authority. It only preserves shared state.

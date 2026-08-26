@@ -7,7 +7,7 @@
 - [ ] 删除 `scripts/__pycache__/` 和所有 `.pyc` 文件
 - [ ] 删除 `SKILL.md.orig`、`*.bak`、`*~` 等备份文件
 - [ ] 添加 `.gitignore`（至少覆盖 `__pycache__/`、`*.pyc`、`.DS_Store`）
-- [ ] 全局搜索 `/Users/<name>` 硬编码路径，替换为 `~` 或 `$SKILL_ROOT`
+- [ ] 全局搜索 `${USER_HOME}` 硬编码路径，替换为 `~` 或 `$SKILL_ROOT`
 - [ ] 检查 references 中是否包含个人案件材料、客户数据、私密信息
 
 ## 2. 治理完整性

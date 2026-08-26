@@ -54,6 +54,7 @@
     "redacted_reporting": { "$ref": "#/$defs/redacted_reporting" },
     "rollback_hashes": { "type": "object", "additionalProperties": { "type": "string" } },
     "trigger_observations": { "type": "array", "items": { "type": "string" } },
+    "routing": { "$ref": "#/$defs/routing_candidate_gate" },
     "validation": {
       "type": "object",
       "required": ["auditor_status", "cross_reviewed_by", "promotion_mode", "status"],
@@ -90,6 +91,7 @@
         "closure_evidence": { "type": "array", "items": { "type": "string" } },
         "closure_reviewed_by": { "enum": ["none", "hermes", "codex", "both", "claude-code", "all", "configured", "user-waived"] },
         "closure_policy": { "type": "string" },
+        "routing_shadow": { "$ref": "#/$defs/routing_shadow" },
         "rejection_reason": {
           "enum": ["obsolete_superseded", "rejected_by_user", "failed_validation", "out_of_scope", "duplicate", "other"]
         },
@@ -99,6 +101,321 @@
     }
   },
   "$defs": {
+    "routing_candidate_gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required_on_promotion",
+        "metadata_path",
+        "metadata_sha256",
+        "classification_status",
+        "index_mode",
+        "tree_hash_algorithm",
+        "attestation_key_id",
+        "attestation_key_sha256"
+      ],
+      "properties": {
+        "required_on_promotion": { "const": true },
+        "metadata_path": { "const": "routing.json" },
+        "metadata_sha256": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "classification_status": { "enum": ["suggested", "candidate", "approved", "rejected"] },
+        "index_mode": { "enum": ["shadow", "live"] },
+        "tree_hash_algorithm": { "const": "sublation-canonical-tree-v1" }
+        ,"attestation_key_id": {
+          "type": ["string", "null"],
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+        ,"attestation_key_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "attestation_key_id": { "type": "null" } },
+            "required": ["attestation_key_id"]
+          },
+          "then": {
+            "properties": { "attestation_key_sha256": { "type": "null" } }
+          },
+          "else": {
+            "properties": { "attestation_key_sha256": { "$ref": "#/$defs/sha256" } }
+          }
+        },
+        {
+          "if": {
+            "properties": { "index_mode": { "const": "live" } },
+            "required": ["index_mode"]
+          },
+          "then": {
+            "properties": { "classification_status": { "const": "approved" } }
+          }
+        }
+      ]
+    },
+    "routing_shadow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "mode", "sample_source", "boundary"],
+      "properties": {
+        "status": { "enum": ["offline_passed", "observing", "passed"] },
+        "mode": { "const": "shadow" },
+        "sample_source": { "enum": ["synthetic_fixture", "authorized_shadow_runtime"] },
+        "boundary": { "type": "string", "minLength": 1 },
+        "attestation_key_id": { "$ref": "#/$defs/opaque_id" },
+        "attestation_key_sha256": { "$ref": "#/$defs/sha256" },
+        "index_path": { "$ref": "#/$defs/nonempty_string" },
+        "index_sha256": { "$ref": "#/$defs/sha256" },
+        "router_sha256": { "$ref": "#/$defs/sha256" },
+        "profile_set_sha256": { "$ref": "#/$defs/sha256" },
+        "fixture_report_path": { "$ref": "#/$defs/nonempty_string" },
+        "fixture_report_sha256": { "$ref": "#/$defs/sha256" },
+        "fixture_plan_path": { "$ref": "#/$defs/nonempty_string" },
+        "fixture_plan_sha256": { "$ref": "#/$defs/sha256" },
+        "fixture_plan_artifact_sha256": { "$ref": "#/$defs/sha256" },
+        "observation_log_path": { "$ref": "#/$defs/nonempty_string" },
+        "observation_log_sha256": { "$ref": "#/$defs/sha256" },
+        "observation_event_count": { "$ref": "#/$defs/nonnegative_integer" },
+        "attestation_report_path": { "$ref": "#/$defs/nonempty_string" },
+        "attestation_report_sha256": { "$ref": "#/$defs/sha256" },
+        "authorization_run_dir": { "$ref": "#/$defs/nonempty_string" },
+        "authorization_receipt_path": { "$ref": "#/$defs/nonempty_string" },
+        "authorization_receipt_sha256": { "$ref": "#/$defs/sha256" },
+        "promotion_event_hash": { "$ref": "#/$defs/sha256" },
+        "host_adapter_id": { "$ref": "#/$defs/canonical_opaque_id" },
+        "host_adapter_path": { "$ref": "#/$defs/nonempty_string" },
+        "host_adapter_sha256": { "$ref": "#/$defs/sha256" },
+        "fallback_receipt_path": { "$ref": "#/$defs/nonempty_string" },
+        "fallback_receipt_sha256": { "$ref": "#/$defs/sha256" },
+        "fallback_event_hash": { "$ref": "#/$defs/sha256" },
+        "rollback_receipt_path": { "$ref": "#/$defs/nonempty_string" },
+        "rollback_receipt_sha256": { "$ref": "#/$defs/sha256" },
+        "rollback_event_hash": { "$ref": "#/$defs/sha256" },
+        "independent_reviews": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/routing_independent_review" }
+        },
+        "explicit_invocation_adherence": { "$ref": "#/$defs/rate" },
+        "deterministic_order_rate": { "$ref": "#/$defs/rate" },
+        "fallback_success_rate": { "$ref": "#/$defs/rate" },
+        "negative_control_misroutes": { "$ref": "#/$defs/nonnegative_integer" },
+        "high_risk_misroutes": { "$ref": "#/$defs/nonnegative_integer" },
+        "authority_expansion_events": { "$ref": "#/$defs/nonnegative_integer" },
+        "raw_prompt_leaks": { "$ref": "#/$defs/nonnegative_integer" },
+        "tree_drift_misses": { "$ref": "#/$defs/nonnegative_integer" },
+        "valid_samples": { "$ref": "#/$defs/nonnegative_integer" },
+        "single_domain_top1": { "$ref": "#/$defs/rate" },
+        "multi_domain_top3": { "$ref": "#/$defs/rate" },
+        "route_accuracy": { "$ref": "#/$defs/rate" },
+        "baseline_route_accuracy": { "$ref": "#/$defs/rate" },
+        "manual_correction_rate": { "$ref": "#/$defs/rate" },
+        "baseline_manual_correction_rate": { "$ref": "#/$defs/rate" },
+        "p95_router_latency_ms": { "type": "number", "minimum": 0 },
+        "net_token_savings_status": { "enum": ["positive", "not_measurable"] },
+        "host_deferred_loading_verified": { "type": "boolean" },
+        "fallback_verified": { "type": "boolean" },
+        "registry_rollback_verified": { "type": "boolean" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "const": "offline_passed" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": { "sample_source": { "const": "synthetic_fixture" } },
+            "required": [
+              "index_path",
+              "index_sha256",
+              "router_sha256",
+              "profile_set_sha256",
+              "fixture_report_path",
+              "fixture_report_sha256",
+              "fixture_plan_path",
+              "fixture_plan_sha256",
+              "fixture_plan_artifact_sha256",
+              "explicit_invocation_adherence",
+              "deterministic_order_rate",
+              "fallback_success_rate",
+              "negative_control_misroutes",
+              "high_risk_misroutes",
+              "authority_expansion_events",
+              "raw_prompt_leaks",
+              "tree_drift_misses",
+              "valid_samples",
+              "single_domain_top1",
+              "multi_domain_top3",
+              "route_accuracy",
+              "baseline_route_accuracy",
+              "manual_correction_rate",
+              "baseline_manual_correction_rate",
+              "p95_router_latency_ms",
+              "net_token_savings_status",
+              "host_deferred_loading_verified",
+              "fallback_verified",
+              "registry_rollback_verified"
+            ],
+            "not": {
+              "anyOf": [
+                { "required": ["attestation_key_id"] },
+                { "required": ["attestation_key_sha256"] },
+                { "required": ["observation_log_path"] },
+                { "required": ["observation_log_sha256"] },
+                { "required": ["observation_event_count"] },
+                { "required": ["attestation_report_path"] },
+                { "required": ["attestation_report_sha256"] },
+                { "required": ["authorization_run_dir"] },
+                { "required": ["authorization_receipt_path"] },
+                { "required": ["authorization_receipt_sha256"] },
+                { "required": ["promotion_event_hash"] },
+                { "required": ["host_adapter_id"] },
+                { "required": ["host_adapter_path"] },
+                { "required": ["host_adapter_sha256"] },
+                { "required": ["fallback_receipt_path"] },
+                { "required": ["fallback_receipt_sha256"] },
+                { "required": ["fallback_event_hash"] },
+                { "required": ["rollback_receipt_path"] },
+                { "required": ["rollback_receipt_sha256"] },
+                { "required": ["rollback_event_hash"] },
+                { "required": ["independent_reviews"] }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "observing" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": { "sample_source": { "const": "authorized_shadow_runtime" } },
+            "required": [
+              "attestation_key_id",
+              "attestation_key_sha256",
+              "index_path",
+              "index_sha256",
+              "router_sha256",
+              "profile_set_sha256",
+              "fixture_plan_path",
+              "fixture_plan_sha256",
+              "fixture_plan_artifact_sha256",
+              "authorization_run_dir",
+              "authorization_receipt_path",
+              "authorization_receipt_sha256",
+              "promotion_event_hash"
+            ],
+            "not": {
+              "anyOf": [
+                { "required": ["host_adapter_id"] },
+                { "required": ["host_adapter_path"] },
+                { "required": ["host_adapter_sha256"] },
+                { "required": ["fallback_receipt_path"] },
+                { "required": ["fallback_receipt_sha256"] },
+                { "required": ["fallback_event_hash"] }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "passed" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": { "sample_source": { "const": "authorized_shadow_runtime" } },
+            "required": [
+              "attestation_key_id",
+              "attestation_key_sha256",
+              "index_path",
+              "index_sha256",
+              "router_sha256",
+              "profile_set_sha256",
+              "fixture_report_path",
+              "fixture_report_sha256",
+              "fixture_plan_path",
+              "fixture_plan_sha256",
+              "fixture_plan_artifact_sha256",
+              "observation_log_path",
+              "observation_log_sha256",
+              "observation_event_count",
+              "attestation_report_path",
+              "attestation_report_sha256",
+              "authorization_run_dir",
+              "authorization_receipt_path",
+              "authorization_receipt_sha256",
+              "promotion_event_hash",
+              "host_adapter_id",
+              "host_adapter_path",
+              "host_adapter_sha256",
+              "fallback_receipt_path",
+              "fallback_receipt_sha256",
+              "fallback_event_hash",
+              "rollback_receipt_path",
+              "rollback_receipt_sha256",
+              "rollback_event_hash",
+              "independent_reviews",
+              "explicit_invocation_adherence",
+              "deterministic_order_rate",
+              "fallback_success_rate",
+              "negative_control_misroutes",
+              "high_risk_misroutes",
+              "authority_expansion_events",
+              "raw_prompt_leaks",
+              "tree_drift_misses",
+              "valid_samples",
+              "single_domain_top1",
+              "multi_domain_top3",
+              "route_accuracy",
+              "baseline_route_accuracy",
+              "manual_correction_rate",
+              "baseline_manual_correction_rate",
+              "p95_router_latency_ms",
+              "net_token_savings_status",
+              "host_deferred_loading_verified",
+              "fallback_verified",
+              "registry_rollback_verified"
+            ]
+          }
+        }
+      ]
+    },
+    "routing_independent_review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reviewer",
+        "message_id",
+        "decision",
+        "room_log_path",
+        "message_sha256",
+        "artifact_binding_sha256"
+      ],
+      "properties": {
+        "reviewer": { "$ref": "#/$defs/opaque_id" },
+        "message_id": { "$ref": "#/$defs/opaque_id" },
+        "decision": { "const": "approve" },
+        "room_log_path": { "$ref": "#/$defs/nonempty_string" },
+        "message_sha256": { "$ref": "#/$defs/sha256" },
+        "artifact_binding_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "opaque_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "canonical_opaque_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._:-]{0,127}$"
+    },
+    "nonempty_string": { "type": "string", "minLength": 1 },
+    "nonnegative_integer": { "type": "integer", "minimum": 0 },
+    "rate": { "type": "number", "minimum": 0, "maximum": 1 },
     "file_tree": {
       "type": "object",
       "required": ["path", "tree_hash", "files"],

@@ -1,77 +1,32 @@
-> **GitHub 发布状态**：作者已于 2026-07-29 授权本仓库公开发布。包内较早的“本地交付/未授权上传”字段属于封册历史；以 `PUBLICATION.json` 为当前仓库外发状态。GEO 激活、自动安装及法院提交仍不在本次授权范围内。
+# Sublation V5.0 完整发行包
 
-# Skill Sublation
+这是技能扬弃（Sublation/Aufhebung）V5.0 的 MIT 许可、简体中文完整发行包。
+它保留正式 V5 的多 Agent 协作面板、默认关闭的受控唤醒意图层、Skill 分类与
+shadow 精准建议、治理 Schema、合成 fixtures 和完整回归测试。
 
-Skill Sublation is a local governance framework for improving AI-agent Skills without silently rewriting the active versions.
+## 重要边界
 
-Version: v4.0.0  
-Release date: 2026-07-29  
-License: MIT  
-Repository: https://github.com/Sven-Mirana/sublation
+- 面板席位不等于复核授权，排队或唤醒意图不等于 Agent 已回复。
+- 路由只提供 shadow 建议，不执行 Skill，不改变宿主选择，不授予权限。
+- 自动唤醒默认关闭；本包不安装、不注册也不启用 watcher、launchd、cron 或真实
+  host adapter。
+- 用户明确批准前，不得写正式技能根、晋升候选、发送外部消息或上传材料。
+- 本包不含群聊记录、案件材料、凭据、运行态收据或本机治理事务。
 
-## What It Does
+## 安装
 
-The framework turns execution experience into a reviewable chain:
+把 ZIP 解压后，将唯一顶层目录 `skill-sublation` 放入目标 Agent 的技能目录。
+已存在同名目录时先独立备份并核对，不要覆盖安装。新安装通常在 Agent 的下一轮
+任务或重启后生效。
 
-```text
-Observation -> Candidate -> Validation -> Independent Review
--> User Decision -> Promotion -> Observation Window -> Closure
-```
+## 验证
 
-Candidate-layer automation may gather evidence, run tests, create a new revision, and prepare a decision packet. Installation, formal replacement, alias changes, deletion, telemetry activation, and publication remain user-controlled actions.
-
-## V4 Highlights
-
-- Scenario taxonomy and routing boundaries make positive, negative, ambiguous, and handoff conditions reviewable.
-- Privacy-minimal usage telemetry can aggregate calls and distinct sessions without storing prompts, tool input, file content, or source session identifiers.
-- Value-delta delivery reports separate measured facts, estimates, and qualitative claims.
-- The one-shot Loop Engineering path retains durable evidence hashes, independent roles, immutable revisions, approval receipts, rollback material, and fail-closed promotion.
-- The full package test suite covers the retained V3 control plane and the new V4 modules.
-
-## Quick Start
+运行时以 Python 3.10 或更高版本为宜。完整回归需要 `jsonschema`：
 
 ```bash
-python3 scripts/observe.py <skill-name> \
-  --skill-path <formal-skill-path> \
-  --session <session-id> \
-  --classification defect \
-  --reflection-type SKILL_DEFECT \
-  --step "script execution" \
-  --evidence "observed behavior" \
-  --summary "What should improve"
-
-python3 scripts/candidate.py create <skill-name> \
-  --source-path <formal-skill-path> \
-  --candidate-type spec-patch \
-  --agent <builder-id>
-
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/audit.py <candidate-dir> --strict
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/sublation_one_shot.py --help
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/scenario_map.py --help
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/usage_report.py --help
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/delivery_report.py --help
+python3 -m pip install -r requirements-test.txt
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts python3 -B -m unittest   discover -s scripts -p 'test_*.py'
 ```
 
-## Package Contents
-
-- `SKILL.md`: runtime instruction entrypoint.
-- `scripts/`: candidate, audit, one-shot orchestration, approval, rollback, routing, telemetry, report, release-audit, and test helpers.
-- `schemas/`: candidate, run, worker, scenario, usage-event, and delivery-report schemas.
-- `references/`: governance contracts and operating patterns.
-- `DEPENDENCIES.md`: runtime and platform requirements.
-- `PRIVACY.md`: data fields, defaults, and authorization boundaries.
-- `RELEASE-v4.0.md`, `PACKAGE-MANIFEST.json`, and `checksums.sha256`: release evidence.
-
-## Verify
-
-```bash
-PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s scripts -p 'test_*.py'
-PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/release_audit.py \
-  --root . \
-  --report "${TMPDIR:-/tmp}/skill-sublation-v4-release-audit.json"
-shasum -a 256 -c checksums.sha256
-```
-
-## Release Boundary
-
-This directory is a public-package snapshot. It excludes private candidates, rollback copies, credentials, internal room logs, user-specific paths, and automatic publication. The optional `publish.sh` is guarded and performs no Git or GitHub write unless a human deliberately runs it with `CONFIRM_PUBLISH=1` in a prepared repository.
+发布构建时上述命令应显示 `Ran 271 tests` 与 `OK`。构建、测试或压缩成功不等于
+已安装、已上传、已审核上架或观察窗已经关闭。

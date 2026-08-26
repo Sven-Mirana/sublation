@@ -122,10 +122,9 @@ def action_pattern() -> re.Pattern[str]:
 
 
 ACTION_PATTERN = action_pattern()
-ITEM_PATTERN = re.compile(r"(?<![A-Za-z0-9])A\s*\d+(?!\d)", re.IGNORECASE)
-APPROVAL_CODE_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9])SR-[A-F0-9]{8}(?![A-Za-z0-9])", re.IGNORECASE
-)
+# 项目编号不能从批准码、SHA-256 或其他字母数字标识符中截取。
+# 例如随机批准码 ``SR-A79F1C2D`` 里的 ``A79`` 不是审批项目。
+ITEM_PATTERN = re.compile(r"(?<![A-Za-z0-9])A\s*\d+(?![A-Za-z0-9])", re.IGNORECASE)
 
 
 def action_for_term(term: str) -> str:
@@ -182,7 +181,7 @@ def detect_all_action(text: str) -> str | None:
 
 
 def parse_decisions(message: str, item_ids: list[str]) -> dict[str, str]:
-    text = APPROVAL_CODE_PATTERN.sub("", normalize(message))
+    text = normalize(message)
     if re.search(r"(?:除了|除\s*A\s*\d+\s*之外|except)", text, flags=re.IGNORECASE):
         raise ValueError("exclusion syntax is unsupported; use '全部批准' or list each A item explicitly")
     allowed = {item.upper() for item in item_ids}
@@ -258,6 +257,21 @@ def parse_decisions(message: str, item_ids: list[str]) -> dict[str, str]:
     return decisions
 
 
+def parse_report_decisions(message: str, item_ids: list[str], approval_code: str) -> dict[str, str]:
+    """Parse only the decision text after removing the exact verified control code.
+
+    ``approval_code`` is already bound to the latest report by the attestation
+    checks in :func:`apply_receipt`.  The original message remains in the audit
+    event; only the parser input is stripped.  This prevents a random code such
+    as ``SR-A7912345`` from being mistaken for approval item ``A7912345``.
+    """
+
+    if not approval_code:
+        return parse_decisions(message, item_ids)
+    decision_text = re.sub(re.escape(approval_code), " ", message, flags=re.IGNORECASE)
+    return parse_decisions(decision_text, item_ids)
+
+
 def load_latest_report(run_dir: Path, run: dict[str, Any]) -> dict[str, Any]:
     latest = run.get("latest_report")
     if not isinstance(latest, dict):
@@ -330,7 +344,11 @@ def validate_cached_approval(report: dict[str, Any], approval: dict[str, Any]) -
         seen.add(event_id)
         if event.get("report_body_hash") != report.get("plain_report_sha256"):
             raise ValueError(f"approval cache event report_body_hash drifted: {event_id}")
-        parsed = parse_decisions(str(event.get("message") or ""), item_ids)
+        parsed = parse_report_decisions(
+            str(event.get("message") or ""),
+            item_ids,
+            str(report.get("approval_code") or ""),
+        )
         if event.get("parsed") != parsed:
             raise ValueError(f"approval cache parsed decisions drifted: {event_id}")
         for item_id, decision in parsed.items():
@@ -439,7 +457,7 @@ def apply_receipt(
         if not item_ids:
             raise ValueError("latest report has no approval items")
 
-        parsed = parse_decisions(message, item_ids)
+        parsed = parse_report_decisions(message, item_ids, str(report["approval_code"]))
         event_signature = str(evidence["attestation_mac"])
         approval_path = run_dir / "approval.json"
         if approval_path.exists():

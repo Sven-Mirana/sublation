@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -14,6 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+import routing_gate
 import sublation_run
 
 
@@ -45,6 +47,14 @@ SYSTEM_READ_ROOTS = (
     "/private/var/db/dyld",
     "/dev",
 )
+CANDIDATE_MANIFEST_IGNORED_NAMES = {
+    "__pycache__",
+    ".git",
+    ".hg",
+    ".svn",
+    ".DS_Store",
+}
+CANDIDATE_MANIFEST_IGNORED_SUFFIXES = (".pyc", ".pyo", ".orig", ".bak")
 
 
 def normalize_adapter(
@@ -382,6 +392,151 @@ def validate_result(task: dict[str, Any], result: dict[str, Any]) -> dict[str, A
     return result
 
 
+def manifest_candidate_files(candidate: Path) -> dict[str, str]:
+    """Hash the candidate payload while excluding the self-referential manifest."""
+
+    files: dict[str, str] = {}
+    for path in sorted(candidate.rglob("*")):
+        relative = path.relative_to(candidate)
+        if (
+            not path.is_file()
+            or any(part in CANDIDATE_MANIFEST_IGNORED_NAMES for part in relative.parts)
+            or relative.name.endswith(CANDIDATE_MANIFEST_IGNORED_SUFFIXES)
+            or relative.name.endswith("~")
+            or relative.as_posix() == "manifest.json"
+        ):
+            continue
+        files[relative.as_posix()] = sublation_run.sha256(path.read_bytes())
+    return files
+
+
+def manifest_candidate_tree_hash(files: dict[str, str]) -> str:
+    digest = hashlib.sha256()
+    for relative, file_digest in sorted(files.items()):
+        digest.update(relative.encode("utf-8") + b"\0" + file_digest.encode("ascii") + b"\n")
+    return "sha256:" + digest.hexdigest()
+
+
+def promotion_candidate_contract_errors(
+    candidate: Path | None,
+    *,
+    expected_candidate_id: object = None,
+) -> list[str]:
+    """Return fail-closed reasons before an item may become approvable.
+
+    The execution path deliberately reuses the same routing promotion gate as
+    ``sublation_promote`` so the approval report cannot advertise a candidate
+    that the post-receipt executor is guaranteed to reject.
+    """
+
+    if candidate is None or not candidate.is_dir():
+        return ["promotion candidate directory is unavailable"]
+    manifest_path = candidate / "manifest.json"
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        return ["promotion candidate requires a regular manifest.json"]
+    try:
+        manifest = sublation_run.read_json(manifest_path)
+    except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as error:
+        return [f"promotion candidate manifest.json is invalid: {error}"]
+    if manifest.get("schema_version") != 3:
+        return ["promotion candidate manifest.json requires schema_version=3"]
+    errors: list[str] = []
+    patch_path = candidate / "PATCH.diff"
+    if patch_path.is_symlink() or not patch_path.is_file():
+        errors.append("promotion candidate requires a regular PATCH.diff")
+    else:
+        try:
+            if not patch_path.read_bytes().strip():
+                errors.append("promotion candidate PATCH.diff must be nonempty")
+        except OSError as error:
+            errors.append(f"promotion candidate PATCH.diff is unreadable: {error}")
+
+    scope = manifest.get("scope")
+    changes = scope.get("changes") if isinstance(scope, dict) else None
+    if not (
+        isinstance(changes, list)
+        and bool(changes)
+        and all(isinstance(item, str) and item.strip() for item in changes)
+    ):
+        errors.append("promotion candidate manifest.scope.changes must be a nonempty string array")
+
+    manifest_candidate_id = manifest.get("candidate_id")
+    if (
+        not isinstance(manifest_candidate_id, str)
+        or not manifest_candidate_id.strip()
+        or manifest_candidate_id != expected_candidate_id
+    ):
+        errors.append("promotion candidate manifest.candidate_id differs from the aggregate result")
+
+    candidate_record = manifest.get("candidate")
+    if not isinstance(candidate_record, dict):
+        errors.append("promotion candidate manifest.candidate must be an object")
+    else:
+        raw_candidate_path = candidate_record.get("path")
+        try:
+            recorded_candidate_path = (
+                Path(raw_candidate_path).expanduser().resolve()
+                if isinstance(raw_candidate_path, str) and raw_candidate_path.strip()
+                else None
+            )
+        except (OSError, RuntimeError):
+            recorded_candidate_path = None
+        if recorded_candidate_path != candidate.resolve():
+            errors.append("promotion candidate manifest.candidate.path differs from the live candidate")
+
+        declared_files = candidate_record.get("files")
+        declared_tree_hash = candidate_record.get("tree_hash")
+        valid_declared_files = (
+            isinstance(declared_files, dict)
+            and bool(declared_files)
+            and "manifest.json" not in declared_files
+            and all(
+                isinstance(relative, str)
+                and relative
+                and isinstance(file_digest, str)
+                and file_digest.startswith("sha256:")
+                and len(file_digest) == 71
+                and all(character in "0123456789abcdef" for character in file_digest[7:])
+                for relative, file_digest in declared_files.items()
+            )
+        )
+        if not valid_declared_files:
+            errors.append(
+                "promotion candidate manifest.candidate.files must be a nonempty manifest-excluded sha256 map"
+            )
+        else:
+            assert isinstance(declared_files, dict)
+            try:
+                calculated_declared_tree = manifest_candidate_tree_hash(declared_files)
+            except (UnicodeEncodeError, AttributeError):
+                errors.append("promotion candidate manifest.candidate.files contains an invalid digest")
+            else:
+                if declared_tree_hash != calculated_declared_tree:
+                    errors.append(
+                        "promotion candidate manifest.candidate.tree_hash does not match manifest.candidate.files"
+                    )
+            try:
+                current_files = manifest_candidate_files(candidate)
+            except (OSError, RuntimeError) as error:
+                errors.append(f"promotion candidate payload cannot be hashed: {error}")
+            else:
+                if declared_files != current_files:
+                    changed = sorted(
+                        relative
+                        for relative in set(declared_files) | set(current_files)
+                        if declared_files.get(relative) != current_files.get(relative)
+                    )
+                    errors.append(
+                        "promotion candidate manifest.candidate.files is stale: "
+                        + ", ".join(changed[:8])
+                    )
+    try:
+        errors.extend(routing_gate.promotion_errors(candidate, manifest))
+    except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as error:
+        errors.append(f"promotion candidate routing contract is invalid: {error}")
+    return errors
+
+
 def execute_task(
     run_dir: Path,
     task: dict[str, Any],
@@ -616,6 +771,21 @@ def execute_task(
             f"invalid_worker_response:{error}",
             max_releases=max_releases,
         )
+    if result.get("item_status") == "APPROVAL_READY":
+        contract_errors = promotion_candidate_contract_errors(
+            candidate_live_path,
+            expected_candidate_id=result.get("candidate_id"),
+        )
+        if contract_errors:
+            return sublation_run.release_task(
+                run_dir,
+                task["task_id"],
+                task["assigned_actor"],
+                task["lease"]["token"],
+                "promotion_candidate_contract_failed:" + " | ".join(contract_errors),
+                retryable=False,
+                max_releases=max_releases,
+            )
     if task.get("escalated_from_actor") and result.get("item_status") != "BLOCKED":
         prior_error = str(task.get("last_error") or "delegated_worker_exhausted")
         return sublation_run.release_task(

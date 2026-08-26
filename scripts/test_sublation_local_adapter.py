@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import tempfile
 import threading
@@ -21,6 +20,7 @@ import sublation_run
 
 
 FAKE_ENGINE = r'''#!/usr/bin/env python3
+import hashlib
 import json
 import os
 import sys
@@ -37,6 +37,28 @@ request = json.loads(request_path.read_text(encoding="utf-8"))
 task = request["task"]
 phase = task["phase"]
 attempt = int(task["attempt"])
+
+def collect_candidate_files(root):
+    files = {}
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root)
+        if (
+            not path.is_file()
+            or any(part in {"__pycache__", ".git", ".hg", ".svn", ".DS_Store"} for part in relative.parts)
+            or relative.name.endswith((".pyc", ".pyo", ".orig", ".bak"))
+            or relative.name.endswith("~")
+            or relative.as_posix() == "manifest.json"
+        ):
+            continue
+        files[relative.as_posix()] = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    return files
+
+def manifest_tree_hash(files):
+    digest = hashlib.sha256()
+    for relative, file_digest in sorted(files.items()):
+        digest.update(relative.encode("utf-8") + b"\0" + file_digest.encode("ascii") + b"\n")
+    return "sha256:" + digest.hexdigest()
+
 evidence = request_path.parent / (task["task_id"].replace(":", "-") + ".engine-evidence.json")
 evidence.write_text(json.dumps({"phase": phase, "actor": task["assigned_actor"]}), encoding="utf-8")
 statuses = {
@@ -70,6 +92,86 @@ if phase in {"candidate", "candidate_rework"}:
         "+after\n",
         encoding="utf-8",
     )
+    if os.environ.get("SUBLATION_FAKE_OMIT_PROMOTION_CONTRACT") != "1":
+        routing = {
+            "schema_version": "skill-sublation.routing-metadata.v1",
+            "skill": "fixture",
+            "routing_metadata_version": 1,
+            "primary_domain": "general",
+            "capabilities": ["general-assistance"],
+            "triggers": ["fixture skill"],
+            "negative_triggers": ["不要使用 fixture skill"],
+            "input_types": ["user_prompt"],
+            "output_types": ["task_result"],
+            "dependencies": [],
+            "risk_tier": "low",
+            "allowed_actions": ["advisory_selection"],
+            "prohibited_actions": ["automatic_promotion"],
+            "clarify_when": [],
+            "fallback_mode": "legacy_catalog",
+            "classification": {
+                "method": "human_reviewed",
+                "status": "approved",
+                "evidence": ["review-hermes", "review-claude"],
+            },
+        }
+        routing_hash = "sha256:" + hashlib.sha256(
+            json.dumps(
+                routing,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        (candidate / "routing.json").write_text(
+            json.dumps(routing, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        candidate_files = collect_candidate_files(candidate)
+        manifest = {
+            "schema_version": 3,
+            "candidate_id": "fixture/local-one-shot",
+            "candidate_type": "tooling",
+            "created_by": "codex",
+            "created_at": "2026-08-23T14:29:35Z",
+            "candidate": {
+                "path": str(candidate.resolve()),
+                "tree_hash": manifest_tree_hash(candidate_files),
+                "files": candidate_files,
+            },
+            "scope": {"changes": ["SKILL.md"], "out_of_scope": []},
+            "routing": {
+                "required_on_promotion": True,
+                "metadata_path": "routing.json",
+                "metadata_sha256": routing_hash,
+                "classification_status": "approved",
+                "index_mode": "shadow",
+                "tree_hash_algorithm": "sublation-canonical-tree-v1",
+                "attestation_key_id": "local-adapter-test-key",
+                "attestation_key_sha256": "sha256:" + "1" * 64,
+            },
+            "validation": {
+                "status": "approved",
+                "pre_promotion_reports": [
+                    {
+                        "reviewer": "hermes",
+                        "status": "approve",
+                        "focus": "boundary",
+                        "message_id": "review-hermes",
+                    },
+                    {
+                        "reviewer": "claude-code",
+                        "status": "approve",
+                        "focus": "implementation",
+                        "message_id": "review-claude",
+                    },
+                ],
+            },
+        }
+        (candidate / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     result["candidate_path"] = str(candidate)
 if phase == "aggregate":
     result.update({
@@ -207,6 +309,56 @@ class SublationLocalAdapterTests(unittest.TestCase):
         self.assertTrue(identities["codex"]["write_roots"])
         self.assertEqual(identities["claude-code"]["write_roots"], [])
         self.assertEqual(identities["hermes"]["write_roots"], [])
+
+    def test_builder_prompt_requires_the_promotion_candidate_contract(self) -> None:
+        request = {
+            "task": {
+                "phase": "candidate",
+                "run_id": "prompt-contract",
+                "item_id": "A1",
+                "attempt": 1,
+                "item": {
+                    "item_id": "A1",
+                    "skill_name": "fixture",
+                    "candidate_path": None,
+                },
+            }
+        }
+        prompt = sublation_local_adapter.prompt_for_worker(
+            self.tmp / "request.json",
+            request,
+            actor="codex",
+            engine="codex",
+            candidate_root=self.candidate_root,
+        )
+        self.assertIn("manifest.json and routing.json", prompt)
+        self.assertIn("PATCH.diff must be a regular nonempty file", prompt)
+        self.assertIn("manifest.scope.changes must be a nonempty string array", prompt)
+        self.assertIn("manifest.candidate.files/tree_hash", prompt)
+        self.assertIn("classification.status=approved", prompt)
+        self.assertIn("manifest.validation.pre_promotion_reports", prompt)
+        self.assertIn("precommitted opaque attestation_key_id", prompt)
+
+    def test_missing_promotion_contract_remains_blocked_before_approval(self) -> None:
+        codex = self.executables["codex"]
+        codex.write_text(
+            codex.read_text(encoding="utf-8").replace(
+                'if os.environ.get("SUBLATION_FAKE_OMIT_PROMOTION_CONTRACT") != "1":',
+                "if False:",
+            ),
+            encoding="utf-8",
+        )
+        result = sublation_one_shot.run_one_shot(
+            self.one_shot_args("local-missing-contract")
+        )
+        self.assertEqual(result["state"], "BLOCKED")
+        run_dir = Path(result["run_dir"])
+        report = sublation_run.read_json(run_dir / "report-v1.json")
+        self.assertEqual(report["approval_items"], [])
+        run = sublation_run.load_run(run_dir)
+        item = sublation_run.find_item(run, "A1")
+        self.assertTrue(item["blockers"])
+        self.assertIn("promotion_candidate_contract_failed", item["blockers"][0])
 
     def test_one_shot_reworks_into_a_new_immutable_candidate_revision(self) -> None:
         claude = self.executables["claude"]

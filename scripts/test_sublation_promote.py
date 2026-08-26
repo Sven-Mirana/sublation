@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from unittest import mock
 import sublation_promote
 import sublation_receipt
 import sublation_run
+import skill_router
 
 
 PATCH = """diff --git a/SKILL.md b/SKILL.md
@@ -51,6 +53,68 @@ class SublationPromoteTests(unittest.TestCase):
         self.candidate = self.tmp / "candidates" / "alpha-candidate"
         self.candidate.mkdir(parents=True)
         (self.candidate / "PATCH.diff").write_text(PATCH, encoding="utf-8")
+        routing = {
+            "schema_version": skill_router.METADATA_SCHEMA_VERSION,
+            "skill": "alpha",
+            "routing_metadata_version": 1,
+            "primary_domain": "general",
+            "capabilities": ["general-assistance"],
+            "triggers": ["alpha"],
+            "negative_triggers": ["不要使用 alpha"],
+            "input_types": ["user_prompt"],
+            "output_types": ["task_result"],
+            "dependencies": [],
+            "risk_tier": "low",
+            "allowed_actions": ["advisory_selection"],
+            "prohibited_actions": ["automatic_promotion"],
+            "clarify_when": [],
+            "fallback_mode": "legacy_catalog",
+            "classification": {
+                "method": "human_reviewed",
+                "status": "approved",
+                "evidence": ["review-hermes", "review-claude"],
+            },
+        }
+        (self.candidate / "routing.json").write_text(
+            json.dumps(routing, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        manifest = {
+            "schema_version": 3,
+            "created_by": "codex",
+            "created_at": "2026-08-23T14:29:35Z",
+            "routing": {
+                "required_on_promotion": True,
+                "metadata_path": "routing.json",
+                "metadata_sha256": skill_router.metadata_sha256(routing),
+                "classification_status": "approved",
+                "index_mode": "shadow",
+                "tree_hash_algorithm": skill_router.TREE_HASH_ALGORITHM,
+                "attestation_key_id": "promotion-test-key",
+                "attestation_key_sha256": "sha256:" + "1" * 64,
+            },
+            "validation": {
+                "status": "approved",
+                "pre_promotion_reports": [
+                    {
+                        "reviewer": "hermes",
+                        "status": "approve",
+                        "focus": "boundary",
+                        "message_id": "review-hermes",
+                    },
+                    {
+                        "reviewer": "claude-code",
+                        "status": "approve",
+                        "focus": "implementation",
+                        "message_id": "review-claude",
+                    },
+                ],
+            },
+        }
+        (self.candidate / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
         roots = [{"name": "alpha", "path": str(self.formal)}]
         self.run_dir = sublation_run.start_run(
             "把现有技能 sublation 一下吧",
@@ -134,7 +198,7 @@ class SublationPromoteTests(unittest.TestCase):
             self.run_dir,
             "quadchat",
             "report-message",
-            ["approver"],
+            ["用户"],
             sender_actor="hermes",
             idempotency_key="promote-report-message",
             adapter_evidence_path=str(delivery_evidence_path),
@@ -149,7 +213,7 @@ class SublationPromoteTests(unittest.TestCase):
                 "adapter_id": "quadchat-local-test",
                 "channel": "quadchat",
                 "event_id": event_id,
-                "sender_id": "approver",
+                "sender_id": "用户",
                 "in_reply_to": "report-message",
                 "message": message,
                 "received_at": "2026-07-10T00:00:00+00:00",

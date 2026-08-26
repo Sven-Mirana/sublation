@@ -96,6 +96,25 @@ def prompt_for_worker(
     previous_candidate = str(item.get("candidate_path") or "none")
     builder_phase = task["phase"] in {"candidate", "candidate_rework"}
     contract = json.dumps(RESULT_SCHEMA, ensure_ascii=False, sort_keys=True)
+    promotion_candidate_contract = (
+        "A candidate that may be proposed for promotion must contain regular files "
+        "manifest.json and routing.json at the candidate root before you return a "
+        "positive builder result. PATCH.diff must be a regular nonempty file and "
+        "manifest.scope.changes must be a nonempty string array. manifest.json must "
+        "use schema_version=3; manifest.candidate.path must identify the candidate "
+        "root, while manifest.candidate.files/tree_hash must bind the current payload "
+        "with manifest.json itself excluded to avoid self-reference. It must also bind "
+        "routing.json by canonical metadata_sha256. routing.json must satisfy the "
+        "controlled taxonomy, use classification.status=approved, and bind its "
+        "classification.evidence message ids to at least two distinct independent "
+        "approve entries in manifest.validation.pre_promotion_reports. "
+        "manifest.routing must also declare required_on_promotion=true, "
+        "classification_status=approved, index_mode=shadow, "
+        "tree_hash_algorithm=sublation-canonical-tree-v1, and a precommitted opaque "
+        "attestation_key_id plus sha256 attestation_key_sha256. Never invent review "
+        "evidence. If the promotion contract cannot be evidenced, return a blocked or "
+        "report-only result rather than claiming a promotion-ready candidate.\n"
+    )
     return (
         f"You are the configured Sublation actor {actor!r} running through engine {engine!r}.\n"
         f"Read the immutable task request at {request_path}. The formal target has been replaced by a source snapshot.\n"
@@ -103,6 +122,7 @@ def prompt_for_worker(
         + (
             f"For candidate construction, use this deterministic candidate path hint: {candidate_hint}.\n"
             f"The previous immutable candidate revision is {previous_candidate}. During candidate_rework, copy its read-only snapshot to the new hint and edit only the new revision.\n"
+            f"{promotion_candidate_contract}"
             if builder_phase
             else f"The candidate path in the request is a read-only immutable snapshot: {previous_candidate}. Do not return candidate_path and do not modify it.\n"
         )
