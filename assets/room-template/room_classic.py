@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 import secrets
+import socketserver
 import re
 import seat_clients
 import subprocess
@@ -703,6 +704,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "local I/O error"})
 
 
+class ProjectHTTPServer(ThreadingHTTPServer):
+    """Use the bound loopback address directly, without reverse DNS at startup."""
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main() -> int:
     ensure_data()
     config = read_json(CONFIG)
@@ -729,7 +737,7 @@ def main() -> int:
     Handler.enable_hermes = args.enable_hermes
     Handler.hermes_timeout = args.hermes_timeout
     Handler.bridge_token = args.bridge_token
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    server = ProjectHTTPServer((args.host, args.port), Handler)
     session = read_json(SESSION)
     log_event(
         "server_started",

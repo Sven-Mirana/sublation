@@ -2,7 +2,7 @@
   "schema_version": "skill-sublation.package-manifest.v2",
   "version": "6.0.0",
   "file_count": 198,
-  "content_tree_sha256": "sha256:241c45a98def1858e0b902aa3adb60f818d6ae6ec4c715f74f4f10dde1559e5b",
+  "content_tree_sha256": "sha256:e312d69cdc09fa581c0b1a2ca752312ba18670efb49d61afea0b006ef0c2f4aa",
   "files": [
     {
       "path": "CHANGELOG.md",
@@ -146,8 +146,8 @@
     },
     {
       "path": "assets/room-template/room_classic.py",
-      "bytes": 27772,
-      "sha256": "sha256:f486ab01746252c08b9b446ee7052a1fa17444ecfc43143d99eacaeb46af7255"
+      "bytes": 28074,
+      "sha256": "sha256:3d5a7dd2b89781d3209a7f1fe8444d243df1a1bfd13b31e8bcc9a9275214383a"
     },
     {
       "path": "assets/room-template/room_live.py",
@@ -916,8 +916,8 @@
     },
     {
       "path": "scripts/test_room_live.py",
-      "bytes": 13081,
-      "sha256": "sha256:afa1ceaa7f121f97ba039ee2674a509aaa52b1ed3815ab53fb4cab1ae0bddcbb"
+      "bytes": 13268,
+      "sha256": "sha256:8813920ca3492d005baba281fc5127d2cc04cec185157e820bebdaf6c7607571"
     },
     {
       "path": "scripts/test_routing_gate.py",

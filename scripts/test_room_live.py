@@ -47,6 +47,10 @@ import json, sys, runpy, uuid
 from pathlib import Path
 sys.path.insert(0, str(Path.cwd()))
 import room_live
+# A local-only room must start with DNS unavailable.
+from unittest.mock import patch
+no_dns = patch("socket.getfqdn", side_effect=AssertionError("unexpected DNS request"))
+no_dns.start()
 failed=[]
 def fake(seat,prompt):
     if prompt.endswith("retry demo") and not failed:
