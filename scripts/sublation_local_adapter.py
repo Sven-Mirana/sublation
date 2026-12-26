@@ -15,7 +15,6 @@ import sys
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import urlparse
@@ -43,7 +42,11 @@ RESULT_SCHEMA: dict[str, Any] = {
 
 
 def require_local_endpoint(endpoint: str) -> str:
+    if not endpoint:
+        raise ValueError("supply --project or an explicit legacy --endpoint")
     parsed = urlparse(endpoint)
+    if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.params:
+        raise ValueError("unexpected quadchat endpoint fields")
     if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("quadchat adapters only permit a loopback HTTP endpoint")
     if parsed.path.rstrip("/") != "/api/messages":
@@ -302,6 +305,38 @@ def run_worker(args: argparse.Namespace) -> int:
     return 0
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def project_delivery(args: argparse.Namespace) -> tuple[str, str, list[str]]:
+    """Resolve the selected project once. The sandbox rechecks the live identity at send time."""
+    project = getattr(args, "project", None)
+    actor = getattr(args, "delivery_actor", None)
+    if not project:
+        return require_local_endpoint(args.endpoint), actor or "hermes", []
+    if args.endpoint:
+        raise ValueError("select either --project or --endpoint")
+    root = Path(project).expanduser().resolve(strict=True)
+    room = root / ".four-party-chat"
+    config = room / "config.json"
+    session = room / "data/session.json"
+    if any(p.resolve() != p for p in (config, session)):
+        raise ValueError("room symlinks are not permitted")
+    cfg, meta = map(sublation_run.read_json, (config, session))
+    pid = cfg.get("project_id")
+    if (not pid or pid != meta.get("project_id") or cfg.get("project_root") != str(root)
+            or cfg.get("host") != "127.0.0.1" or not 0 < int(cfg["port"]) < 65536):
+        raise ValueError("invalid room registration for selected project")
+    seats = meta["participants"]
+    actor = actor or ("hermes" if "hermes" in seats else "codex")
+    if actor not in seats or actor not in {"codex", "hermes", "claude-code", "antigravity"}:
+        raise ValueError("delivery actor is not an agent in this room")
+    return f"http://127.0.0.1:{int(cfg['port'])}/api/messages", actor, [
+        "--project-id", str(pid), "--room-root", str(room)]
+
+
 def http_json(endpoint: str, *, method: str = "GET", payload: dict[str, Any] | None = None) -> dict[str, Any]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
     request = urllib.request.Request(
@@ -310,8 +345,11 @@ def http_json(endpoint: str, *, method: str = "GET", payload: dict[str, Any] | N
         method=method,
         headers={"Content-Type": "application/json"} if body is not None else {},
     )
+    token = os.environ.get("FOURCHAT_BRIDGE_TOKEN")
+    if token:
+        request.add_unredirected_header("Authorization", "Bearer " + token)
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         with opener.open(request, timeout=8) as response:
             data = json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, json.JSONDecodeError, OSError, http.client.HTTPException) as error:
@@ -334,6 +372,14 @@ def transport_lock(path: Path) -> Iterator[None]:
 
 def deliver_quadchat(args: argparse.Namespace) -> int:
     endpoint = require_local_endpoint(args.endpoint)
+    pid, room = getattr(args, "project_id", None), getattr(args, "room_root", None)
+    if args.actor not in {"codex", "hermes", "claude-code", "antigravity"}:
+        raise ValueError("reports require an explicit agent seat")
+    if pid or room:
+        health = http_json(endpoint.rsplit("/", 1)[0] + "/health")
+        if (not pid or not room or health.get("runtime_version") != "6.0.0"
+                or (health.get("project_id"), health.get("room_root")) != (pid, room)):
+            raise ValueError("live room does not match the configured project")
     request_path = Path(args.request).expanduser().resolve()
     response_path = Path(args.response).expanduser().resolve()
     report_path = Path(args.report).expanduser().resolve()
@@ -350,7 +396,8 @@ def deliver_quadchat(args: argparse.Namespace) -> int:
     report_body_hash = sublation_run.sha256(report_bytes)
     if request.get("report_body_hash") != report_body_hash:
         raise ValueError("delivery report body hash differs from the request contract")
-    text = marker + "\n" + report_bytes.decode("utf-8")
+    body = re.sub(r"SR-[A-Fa-f0-9]{8}\b", "[请在宿主查看]", report_bytes.decode("utf-8"))
+    text = marker + "\n" + body
     delivery_text_hash = sublation_run.sha256(text.encode("utf-8"))
     lock_path = request_path.parent / f"{key}.transport.lock"
     with transport_lock(lock_path):
@@ -375,11 +422,16 @@ def deliver_quadchat(args: argparse.Namespace) -> int:
             posted = http_json(
                 endpoint,
                 method="POST",
-                payload={"speaker": args.actor, "audience": "all", "kind": "report", "text": text},
+                payload={"speaker": args.actor, "audience": "all", "kind": "report", "text": text,
+                         **({"project_id": pid} if pid else {})},
             )
             message = posted.get("message")
             if not isinstance(message, dict):
                 raise ValueError("quadchat delivery response lacks a message object")
+        if (message.get("speaker") != args.actor or message.get("text") != text
+                or message.get("kind") != "report" or message.get("audience") != "all"
+                or (pid and message.get("project_id") != pid)):
+            raise ValueError("delivered message differs from the bound report or project")
         message_ref = str(message.get("id") or "").strip()
         if not message_ref:
             raise ValueError("quadchat delivery response lacks a message id")
@@ -395,84 +447,9 @@ def deliver_quadchat(args: argparse.Namespace) -> int:
     return 0
 
 
-def parse_channel_timestamp(value: str) -> datetime:
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        raise ValueError("channel event timestamp must include a timezone")
-    return parsed
-
-
 def attest_quadchat_receipt(args: argparse.Namespace) -> int:
-    endpoint = require_local_endpoint(args.endpoint)
-    run_dir = Path(args.run_dir).expanduser().resolve()
-    run = sublation_run.load_run(run_dir)
-    latest = run.get("latest_report")
-    if not isinstance(latest, dict):
-        raise ValueError("run has no finalized report")
-    report = sublation_run.read_json(run_dir / f"report-v{int(latest['report_version'])}.json")
-    if report.get("report_hash") != sublation_run.report_hash(report):
-        raise ValueError("latest report hash verification failed")
-    plain_report = sublation_run.verify_plain_report(run_dir, report)
-    deliveries = [
-        item
-        for item in report.get("delivery", [])
-        if isinstance(item, dict) and item.get("channel") == "quadchat"
-    ]
-    if len(deliveries) != 1:
-        raise ValueError("receipt attestation requires exactly one quadchat delivery")
-    delivery = deliveries[0]
-    if delivery.get("report_body_hash") != plain_report["sha256"]:
-        raise ValueError("quadchat delivery body hash differs from the finalized plain report")
-    messages = http_json(endpoint).get("messages", [])
-    delivered_messages = [
-        item
-        for item in messages
-        if isinstance(item, dict) and item.get("id") == delivery.get("message_ref")
-    ]
-    if len(delivered_messages) != 1:
-        raise ValueError("quadchat delivered report message was not found exactly once")
-    delivered_message = delivered_messages[0]
-    if (
-        delivered_message.get("speaker") != delivery.get("sender_actor")
-        or sublation_run.sha256(str(delivered_message.get("text") or "").encode("utf-8"))
-        != delivery.get("delivery_text_hash")
-    ):
-        raise ValueError("quadchat delivered report text differs from the durable delivery binding")
-    matches = [item for item in messages if isinstance(item, dict) and item.get("id") == args.event_id]
-    if len(matches) != 1:
-        raise ValueError("quadchat receipt event id was not found exactly once")
-    event = matches[0]
-    sender = str(event.get("speaker") or "")
-    if sender not in delivery.get("authorized_reply_senders", []):
-        raise ValueError("quadchat receipt sender is not authorized for this report")
-    message = str(event.get("text") or "").strip()
-    approval_code = str(report.get("approval_code") or "")
-    if not approval_code or approval_code.casefold() not in message.casefold():
-        raise ValueError("quadchat receipt does not contain the latest report approval code")
-    if parse_channel_timestamp(str(event.get("timestamp") or "")) <= parse_channel_timestamp(
-        str(delivery.get("ts") or "")
-    ):
-        raise ValueError("quadchat receipt predates the report delivery")
-    path = sublation_run.write_receipt_attestation(
-        run_dir,
-        {
-            "adapter_id": f"quadchat-local-v1:{urlparse(endpoint).netloc}",
-            "channel": "quadchat",
-            "event_id": str(event["id"]),
-            "sender_id": sender,
-            "in_reply_to": str(delivery["message_ref"]),
-            "message": message,
-            "received_at": str(event["timestamp"]),
-            "source_event_hash": sublation_run.sha256(event),
-            "report_version": report["report_version"],
-            "report_hash": report["report_hash"],
-            "report_body_hash": report["plain_report_sha256"],
-            "scope_revision": report["scope_revision"],
-            "approval_code": approval_code,
-        },
-    )
-    print(json.dumps({"receipt_evidence": str(path)}, ensure_ascii=False))
-    return 0
+    # Keep the old entry point so upgrades fail explicitly instead of silently accepting an event.
+    raise ValueError("room messages cannot authorize promotion; use an authenticated host receipt")
 
 
 def build_config(args: argparse.Namespace) -> dict[str, Any]:
@@ -482,7 +459,7 @@ def build_config(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("ephemeral worker config must be written inside the run directory")
     candidate_root = Path(args.candidate_root).expanduser().resolve()
     candidate_root.mkdir(parents=True, exist_ok=True)
-    script = Path(__file__).resolve()
+    script = sublation_orchestrate.builtin_runtime(run_dir, create=True)
     python = Path(sys.executable).resolve()
     executables = {
         "codex": discover_executable("codex", args.codex_bin),
@@ -519,10 +496,11 @@ def build_config(args: argparse.Namespace) -> dict[str, Any]:
             "read_roots": [str(script.parent)],
             "network_access": True,
         }
+    endpoint, sender, binding = project_delivery(args)
     config = {
         "workers": workers,
         "delivery": {
-            "actor": "hermes",
+            "actor": sender,
             "channel": "quadchat",
             "authorized_reply_senders": sorted(set(args.authorized_reply_sender)),
             "argv": [
@@ -530,9 +508,8 @@ def build_config(args: argparse.Namespace) -> dict[str, Any]:
                 str(script),
                 "deliver-quadchat",
                 "--actor",
-                "hermes",
-                "--endpoint",
-                require_local_endpoint(args.endpoint),
+                sender,
+                "--endpoint", endpoint, *binding,
                 "{request}",
                 "{response}",
                 "{report}",
@@ -568,24 +545,28 @@ def main() -> int:
     worker.set_defaults(func=run_worker)
 
     deliver = sub.add_parser("deliver-quadchat", help="idempotently post one report to local quadchat")
-    deliver.add_argument("--actor", default="hermes")
-    deliver.add_argument("--endpoint", default="http://127.0.0.1:8787/api/messages")
+    deliver.add_argument("--actor", required=True)
+    deliver.add_argument("--project-id")
+    deliver.add_argument("--room-root")
+    deliver.add_argument("--endpoint")
     deliver.add_argument("request")
     deliver.add_argument("response")
     deliver.add_argument("report")
     deliver.set_defaults(func=deliver_quadchat)
 
-    attest = sub.add_parser("attest-quadchat-receipt", help="attest one raw local-room user event")
+    attest = sub.add_parser("attest-quadchat-receipt", help="removed in V6: room messages are not authorization")
     attest.add_argument("--run-dir", required=True)
     attest.add_argument("--event-id", required=True)
-    attest.add_argument("--endpoint", default="http://127.0.0.1:8787/api/messages")
+    attest.add_argument("--endpoint")
     attest.set_defaults(func=attest_quadchat_receipt)
 
     config = sub.add_parser("config", help="generate a run-local worker/delivery adapter config")
     config.add_argument("--run-dir", required=True)
     config.add_argument("--candidate-root", required=True)
     config.add_argument("--output", required=True)
-    config.add_argument("--endpoint", default="http://127.0.0.1:8787/api/messages")
+    config.add_argument("--project")
+    config.add_argument("--delivery-actor", choices=["codex", "hermes", "claude-code", "antigravity"])
+    config.add_argument("--endpoint", help="explicit legacy loopback endpoint without project discovery")
     config.add_argument("--authorized-reply-sender", action="append", default=["user"])
     config.add_argument("--codex-bin")
     config.add_argument("--claude-bin")

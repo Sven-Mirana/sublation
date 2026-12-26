@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta id="themeColor" name="theme-color" content="#edf0f6" />
+    <title>四方协作空间</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <div class="hero-topline">
+          <div class="brand-block">
+            <p id="brandLabel" class="eyebrow">SIFANG <span aria-hidden="true">/</span> PROJECT ROOM</p>
+            <h1 id="roomTitle">四方协作空间</h1>
+            <div class="phase-line">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span id="participantCount">4 席协作</span>
+              <span class="phase-separator" aria-hidden="true"></span>
+              <span id="phase">同步中</span>
+            </div>
+          </div>
+
+          <div class="hero-actions">
+            <button id="refreshButton" class="icon-button" type="button" title="刷新消息" aria-label="刷新消息">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7" /></svg>
+            </button>
+            <button id="themeButton" class="icon-button" type="button" title="切换主题" aria-label="切换主题">
+              <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>
+              <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.2 8.2 0 0 1 9.4 3.5 8.5 8.5 0 1 0 20.5 14.6Z" /></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="agent-roster" aria-label="四方席位">
+          <button class="agent-chip user" type="button" data-panel="agents">
+            <span class="agent-avatar" aria-hidden="true">主</span>
+            <span class="agent-copy"><strong id="userName">用户</strong><small>当前席位</small></span>
+            <span class="agent-indicator" aria-label="当前在线"></span>
+          </button>
+          <button class="agent-chip codex" type="button" data-panel="agents">
+            <span class="agent-avatar" aria-hidden="true">Co</span>
+            <span class="agent-copy"><strong>Codex</strong><small id="codexState">按任务检索</small></span>
+            <span class="agent-indicator" aria-label="Codex 按任务检索"></span>
+          </button>
+          <button class="agent-chip antigravity" type="button" data-panel="agents">
+            <span class="agent-avatar" aria-hidden="true">Ag</span>
+            <span class="agent-copy"><strong>Antigravity</strong><small id="antigravityState">检测中</small></span>
+            <span class="agent-indicator" aria-label="Antigravity 状态"></span>
+          </button>
+          <button class="agent-chip hermes" type="button" data-panel="agents">
+            <span class="agent-avatar" aria-hidden="true">He</span>
+            <span class="agent-copy"><strong>Hermes</strong><small id="hermesState">检测中</small></span>
+            <span class="agent-indicator" aria-label="Hermes 状态"></span>
+          </button>
+          <button class="agent-chip claude-code" type="button" data-panel="agents">
+            <span class="agent-avatar" aria-hidden="true">Cl</span>
+            <span class="agent-copy"><strong>Claude Code</strong><small id="claudeState">检测中</small></span>
+            <span class="agent-indicator" aria-label="Claude Code 待本机认证"></span>
+          </button>
+        </div>
+      </header>
+
+      <section class="status-grid" aria-label="房间概览">
+        <button class="status-card" type="button" data-panel="state">
+          <span class="status-label">工作流</span>
+          <strong id="workflowStatus">共享状态同步中</strong>
+          <span class="status-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="status-card" type="button" data-panel="decisions">
+          <span class="status-label">决策队列</span>
+          <strong id="decisionCount">读取中</strong>
+          <span class="status-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="status-card" type="button" data-panel="agents">
+          <span class="status-label">连接状态</span>
+          <strong id="agentStatus">检查四方席位</strong>
+          <span class="status-arrow" aria-hidden="true">↗</span>
+        </button>
+      </section>
+
+      <section id="chat" class="chat" aria-label="群聊消息"></section>
+
+      <form id="composer" class="composer">
+        <div class="composer-toolbar">
+          <label class="audience-control" for="audience">
+            <span>发送给</span>
+            <select id="audience" aria-label="发送对象">
+              <option value="all">四方全员</option>
+              <option value="antigravity">Antigravity</option>
+              <option value="hermes">Hermes</option>
+              <option value="codex">Codex</option>
+              <option value="claude-code">Claude Code</option>
+            </select>
+          </label>
+          <span class="local-note"><span aria-hidden="true">●</span> 本地控制面</span>
+        </div>
+        <div class="composer-row">
+          <textarea id="messageInput" rows="1" placeholder="输入任务、结论或需要四方讨论的问题…" aria-label="消息"></textarea>
+          <button id="sendButton" class="send-button" type="submit">
+            <span>发送</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3-6-7-1Z" /><path d="m12 13 7-8" /></svg>
+          </button>
+        </div>
+        <p class="composer-hint">⌘ Enter 发送 · Shift Enter 换行</p>
+      </form>
+    </main>
+
+    <div id="panelBackdrop" class="panel-backdrop" hidden></div>
+    <aside id="panel" class="panel" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="panelTitle">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">ROOM DETAIL</p>
+          <h2 id="panelTitle">状态</h2>
+        </div>
+        <button id="closePanel" class="icon-button" type="button" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div id="panelBody" class="panel-body"></div>
+    </aside>
+
+    <div id="syncStatus" class="sr-only" role="status" aria-live="polite"></div>
+    <script src="bridge.js?v=6.0.0"></script>
+    <script src="app.js?v=6.0.0"></script>
+  </body>
+</html>

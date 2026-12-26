@@ -124,7 +124,7 @@ class SublationReceiptTests(unittest.TestCase):
         )
         self.report = sublation_run.record_delivery(
             self.run_dir,
-            "quadchat",
+            "verified-host-fixture",
             "report-message-1",
             ["用户"],
             sender_actor="hermes",
@@ -136,8 +136,8 @@ class SublationReceiptTests(unittest.TestCase):
 
     def receipt_evidence(self, message: str, event_id: str, **kwargs: object) -> Path:
         payload = {
-            "adapter_id": str(kwargs.pop("adapter_id", "quadchat-local-test")),
-            "channel": str(kwargs.pop("channel", "quadchat")),
+            "adapter_id": str(kwargs.pop("adapter_id", "host-fixture")),
+            "channel": str(kwargs.pop("channel", "verified-host-fixture")),
             "event_id": event_id,
             "sender_id": str(kwargs.pop("sender_id", "用户")),
             "in_reply_to": str(kwargs.pop("in_reply_to", "report-message-1") or ""),

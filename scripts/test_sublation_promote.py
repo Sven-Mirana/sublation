@@ -196,7 +196,7 @@ class SublationPromoteTests(unittest.TestCase):
         )
         sublation_run.record_delivery(
             self.run_dir,
-            "quadchat",
+            "verified-host-fixture",
             "report-message",
             ["用户"],
             sender_actor="hermes",
@@ -210,8 +210,8 @@ class SublationPromoteTests(unittest.TestCase):
         evidence = sublation_run.write_receipt_attestation(
             self.run_dir,
             {
-                "adapter_id": "quadchat-local-test",
-                "channel": "quadchat",
+                "adapter_id": "host-fixture",
+                "channel": "verified-host-fixture",
                 "event_id": event_id,
                 "sender_id": "用户",
                 "in_reply_to": "report-message",

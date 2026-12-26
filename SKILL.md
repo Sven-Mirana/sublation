@@ -1,18 +1,29 @@
 ---
 name: skill-sublation
-description: 技能扬弃 Sublation V5.0 完整版。把执行经验沉淀为观测、候选、验证、多 Agent 协作面板、默认关闭的受控唤醒意图、Skill 分类与 shadow 精准建议、用户批准、晋升和观察窗的可审计治理链路；仅在用户明确说出 sublation 或扬弃技能时触发。
+description: 技能扬弃 Sublation V6.0。管理技能观测、候选、复核、晋升、回滚及项目群聊。仅在明确要求批处理时启动 one-shot。
 license: MIT
 metadata:
-  version: "5.0.0"
+  version: "6.0.0"
   slug: skill-sublation
-  displayName: "技能扬弃 Sublation V5.0"
+  displayName: "技能扬弃 Sublation V6.0"
   release_profile: full-public
   language: zh-CN
 ---
 
-# Skill Sublation v5.0
+# Skill Sublation v6.0
+
+## V6.0 项目群聊
+
+用户明确要求建群、重启、恢复、在群内协作或查收项目消息时，先读 [四方群聊操作指南](references/four-party-chat.md)。使用本技能自带的 `scripts/fourchat.py` 和当前项目的 `.four-party-chat/`。默认打开新版首页，核对项目、房间、实际席位和上下文开关。只读版本查询不启动服务。新群或重新组队先向用户提交权责分工并等本人确认，再开展实质工作。重启原群保留既有分工及历史。
+
+新版包含项目群聊、找回窗口、原话影子、双窗接手。独立咨询仅在用户明确点选席位后发起。默认勾选本群近期公开发言，可预览和取消，首次附带时先征得同意。不得为测试代用户发言、外发私密资料或读取其他项目。
+
+升版不启动服务，不自动迁移存量群。旧版群聊页保留在 `/classic.html`。V5 的 `scripts/collaboration_panel.py` 继续管理独立的动态席位面板，保留各自存储和权限，禁止自动同步两者。席位、排队、回复和群内自报身份均无法授权晋升。正式批准须由用户在可信渠道明确给出。
+
 
 Sublation 是技能治理宪法，不是自动改技能的捷径。
+
+V5.5 增加任务复杂度与协作开销匹配、技能发现与指令复查方法。普通任务默认由主代理直接处理，协作与验证以实际需要为依据；技能开发、正式写入及晋升继续走既有治理链。本版只提供方法和指令，不自动改变模型推理强度、宿主配置或权限，也不宣称已经减少实际 token 或耗时。
 
 V5.0 在既有治理链上增加三项能力：项目本地、可限缩或拓展的多 Agent 协作面板；默认关闭且带受控关窗的 Agent 自动唤醒意图层；晋升后随 Skill 携带、由 central router 统一解释的分类画像与精准建议 shadow。三项能力都不改变权限边界：面板席位不等于治理复核授权，唤醒意图或 claim 不等于 Agent 已运行或已回复，路由建议不等于宿主选择，更不等于 Skill 已被调用。V5 候选不安装真实 host adapter、launchd 或 cron；没有另行集成和授权时始终保持关闭。
 
@@ -27,6 +38,12 @@ Observation -> Candidate -> Validation -> Review-seat reports
 ```
 
 ## 1. 宪法
+
+### 1.0 先判断适用范围
+
+普通问答、方法讨论、状态读取和使用已有技能，不因出现“扬弃”或相关关键词就升级为技能开发或批处理。此类任务先完成用户明确目标；能够直接回答时直接回答，需要核验时只做相关检查。新增协作须有独立子问题、必要复核要求或可说明的收益，不能仅以“可并行”为理由。
+
+技能创建、修改、吸收、合并、拆分、删除及发布仍适用下述全链路。此分界不豁免现有授权、独立复核、证据、HOLD、回滚或晋升条件，也不允许通过标记“简单任务”降低 required review policy。诊断过度拆分、过度验证或模型升级适配时，按需读取 `references/skill-authoring-predictability.md` 的 V5.5 小节；无需为每个任务另写分级报告。
 
 ### 1.1 三条根本原则
 
@@ -418,13 +435,15 @@ v3 自动化把 Loop Engineering 从协议推进到可执行控制面：启动�
 
 ### 3.10 Loop Engineering v3 One-Shot
 
+调用前必须确认用户要求执行一个明确范围的扬弃批处理。出现 `sublation` 或“扬弃”是必要条件，不是单独的执行授权；方法讨论、版本咨询与状态查询不得仅凭关键词启动。这里约束调用方的意图判断，未改变 one-shot 脚本的参数校验或运行时拦截能力。
+
 只有用户意图显式包含 `sublation` 或“扬弃”时，`scripts/sublation_one_shot.py` 才创建或恢复耐久 run；“检查一下现有技能”之类未带触发词的请求必须 fail closed。泛指“现有技能”时，系统自动发现 Hermes、Codex、Claude Code skill roots，枚举真实 `SKILL.md` 并做技能级增量扫描；明确点名 root 时只处理点名范围。配置好的 agents 随后连续完成 observe → candidate → audit → independent verify → rework → boundary review → aggregate，不为候选层中间选择打断用户。默认入口只生成 run-local 临时 adapter config，不安装常驻服务，不改 PATH、provider、凭据、launchd 或 cron。
 
 默认 `builder=codex`、`independent_verifier=claude-code`、`reviewer=hermes`，三席必须由不同 actor、`principal_id` 和 argv/cwd/write-roots/read-roots/network-policy `adapter_fingerprint` 承担；coordinator 可与 reviewer 同席。只有 builder 拥有候选写根，verifier/reviewer 的 `write_roots` 必须为空；三席身份与边界首次绑定后不可替换，每个 task result 都要复验 executor principal/fingerprint。重试耗尽后 coordinator 只能把原任务收口为 `BLOCKED`，不能代替 builder/verifier/reviewer 提交 PASS。单代理模式只能由用户对当前 run 显式授权，并写入 `review_policy.mode=user_authorized_single_agent`。每个成功阶段必须提交真实、位于 run/candidate 边界内的 evidence file；账本在记录时保存 `{path, sha256}`，终报前重新校验。返工必须复制到新的不可变 candidate revision，不能原地改写已被旧 evidence 引用的候选。`step_status` 与 `item_status` 强耦合：成功态只接受 `pass`，返工只接受 `hold/fail`，阻塞只接受 `blocked/fail`，不能用 PASS 包装失败状态。
 
-`scripts/sublation_orchestrate.py` 只接受 argv adapter。macOS 上 worker 和 delivery adapter 都必须经过 `sandbox-exec`；profile 先全局拒绝文件读取、文件写入和默认网络，再只开放运行时、当前 lease I/O、hash 绑定的 source/candidate snapshot、显式 `read_roots` 以及 builder 候选写根。父进程环境只保留 PATH/locale/timezone/user/shell 白名单，并给每个 task 单独的 HOME/TMPDIR；任意凭据变量不会继承。read/write root 与 durable run、formal root、home 或 filesystem root 重叠时在 claim 前拒绝，run `.control` HMAC key 始终不可读写。`sandbox-exec` 缺失、不可用或 adapter 无法在沙箱中运行时，执行拒绝无沙箱降级并按 retry/coordinator/blocker 留证。worker 只接收保留 symlink identity 的 lease-local source/candidate snapshot，review evidence path 同步改指快照；request、两类 snapshot、live candidate 与正式 root 在子进程前后复验。runner 由非阻塞 `.orchestrator.lock` 防止并发复用同一 lease。
+`scripts/sublation_orchestrate.py` 只接受 argv adapter。macOS 上 worker 和 delivery adapter 都必须经过 `sandbox-exec`；profile 先全局拒绝文件读取、文件写入和默认网络，再只开放运行时、当前 lease I/O、hash 绑定的 source/candidate snapshot、显式 `read_roots` 以及 builder 候选写根。父进程环境只保留 PATH/locale/timezone/user/shell 白名单，并给每个 task 单独的 HOME/TMPDIR；worker 不继承凭据。内置项目群投递进程可接收专用 FOURCHAT_BRIDGE_TOKEN。read/write root 与 durable run、formal root、home 或 filesystem root 重叠时在 claim 前拒绝，run `.control` HMAC key 始终不可读写。`sandbox-exec` 缺失、不可用或 adapter 无法在沙箱中运行时，执行拒绝无沙箱降级并按 retry/coordinator/blocker 留证。worker 只接收保留 symlink identity 的 lease-local source/candidate snapshot，review evidence path 同步改指快照；request、两类 snapshot、live candidate 与正式 root 在子进程前后复验。runner 由非阻塞 `.orchestrator.lock` 防止并发复用同一 lease。
 
-全部项目终态后，终报按 material hash 幂等：材料未变时重复 finalize 返回同一 report，不产生伪 `v2`。配置中的 Hermes delivery adapter 自动发送唯一人话终报；JSON report、`report-vN.md` 原始字节、通道中完整文本分别由 report hash、`report_body_hash`、`delivery_text_hash` 绑定，同 idempotency marker 若对应不同正文必须拒绝。报告的每个批准项绑定 exact target、candidate/PATCH/baseline hash 和 `approval_snapshot_hash`。本地四方群聊回执必须包含最新 `approval_code`，由可信 loopback adapter 从原始 user event 生成 HMAC receipt evidence；调用者不能自行提供 sender/message/event id。`不要批准`、`请勿批准`、`不同意批准`、`先不要批准`、`暂缓批准`、`not approved` 等组合式拒绝/暂缓表达在正向批准词之前整段解析；词表外正向 token 还会检查同 item 的近邻否定/暂缓上下文，宁可 reject/hold 也不误授权。正式晋升前，`scripts/sublation_promote.py` 严格按 HMAC journal 中 receipt 的耐久顺序重放并重验 Markdown 正文、delivery、receipt evidence、报告 item 快照与每个 `approval_receipt_recorded` 事件，重建 decisions/authorized scope 和绑定当前 report 的 execution state；`approval.json.events` 的可编辑顺序及伪造的 `execution=succeeded` 都不具权威。
+全部项目终态后，终报按材料哈希幂等生成。仅在获准投递后使用 `--project` 指定项目并按已确认分工选定协调席。投递前核对项目登记、席位、在线项目编号及房间目录。群内报告隐藏批准码，群消息不能生成批准回执。自动晋升流程只接受独立可信渠道的原始用户事件和完整证据。
 
 worker 调用前中断、worker 已写 response 但尚未记账、delivery 已发出但尚未记账、delivery 已写 report 但 journal 尚未追加这四处都使用 durable request/response、lease、HMAC journal 和 idempotency key 恢复；恢复不得重复 worker step、报告或终报消息。同 revision 的 `run.json` 与 journal snapshot 不一致时 fail closed。parser 最高只推进到 `APPROVED_PENDING_EXECUTION`，未批准项永不写入。正式执行使用 symlink-preserving rollback copy；apply 或 post-hash 失败时通过同父目录 staging/quarantine rename 恢复原树并复验 baseline hash，不能留下半晋升状态。完整契约见 `references/loop-engineering-v3-one-shot.md`，运行 schema 见 `schemas/run-v1.json`，worker/delivery 配置 schema 见 `schemas/worker-config-v1.json`。
 
@@ -434,7 +453,7 @@ worker 调用前中断、worker 已写 response 但尚未记账、delivery 已�
 
 ### 3.10 Skill Authoring Predictability
 
-当候选要吸收外部 skill、重写 skill 作者指南、压缩多技能索引、或诊断 skill 反复失败时，使用 `references/skill-authoring-predictability.md`。它把 `mattpocock/skills` 的 `writing-great-skills` 方法论蒸馏为 Sublation 语境中的 authoring/review 检查：负载取舍、leading words、渐进披露、剪枝纪律和五类失败模式。
+当候选要吸收外部 skill、重写作者指南、压缩索引、诊断反复失败或过量协作，或模型/宿主升级后需要复查指令时，使用 `references/skill-authoring-predictability.md`。它涵盖负载取舍、渐进披露、剪枝、完成标准，以及 V5.5 的任务复杂度、协作开销与模型适配检查。
 
 ## 4. 八步流程
 

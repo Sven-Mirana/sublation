@@ -20,7 +20,7 @@ One-shot run 必须由显式触发词启动：
 默认本机入口是一条命令；未显式传 root 时自动发现已有 Hermes、Codex、Claude Code skill roots：
 
 ```bash
-python3 scripts/sublation_one_shot.py \
+python3 scripts/sublation_one_shot.py --project /absolute/project/path \
   --intent "把现有技能 sublation 一下吧"
 ```
 
@@ -141,7 +141,7 @@ phase 还有自己的允许状态集合。`pass + REWORK_REQUIRED`、`hold + VER
 默认入口自动发现本机 Codex、Claude Code、Hermes CLI，为当前 run 生成 `local-worker-config.json`，然后连续运行 worker loop：
 
 ```bash
-python3 scripts/sublation_one_shot.py \
+python3 scripts/sublation_one_shot.py --project /absolute/project/path \
   --intent "把现有技能 sublation 一下吧"
 ```
 
@@ -176,61 +176,16 @@ python3 scripts/sublation_orchestrate.py \
 
 因此“单报告”指同一材料只对应一份终报，而不是禁止有证据变化后的显式新版本。
 
-## 8. Hermes delivery adapter 与回执绑定
+## 8. 群投递与可信回执
 
-全部 item 终态后，runner 自动调用配置中的 delivery adapter，不要求人工再执行 `deliver`。delivery adapter 必须：
+经用户授权后，在内置配置中使用 `--project /absolute/project/path`。投递与 worker 是不同的进程。协调席默认使用登记的 Hermes，无该席时使用 Codex。可按已确认分工指定 `--delivery-actor`。三个治理复核身份仍有原有要求。未明确给出项目或旧版地址时停止投递。兼容旧工具的 `--endpoint` 仅接受手动指定的回环地址，无法验证项目登记，优先使用项目模式。自定义 `--worker-config` 须自行绑定目标和可信渠道，不与项目模式混用。
 
-- `actor` 等于 run 的 coordinator，默认是 Hermes；
-- 发送 `report-vN.md` 的唯一人话终报；
-- 返回 configured sender actor、真实 `message_ref`、`report_body_hash` 和完整通道文本 `delivery_text_hash`；
-- 使用由 report version/hash 派生的 idempotency key；
-- 把 response 保存为 `{path, sha256}` adapter evidence；
-- 在 report 与 journal 中记录 channel、message_ref、authorized reply senders、正文/文本 hash 和 delivery evidence；
-- 同一 idempotency marker 已存在时，只有完整文本逐字节相同才能复用，否则拒绝。
+项目模式绑定登记的项目、目录和席位，按项目分隔运行目录。交付时检查在线身份，拒绝 HTTP 重定向。配置桥令牌时，仅内置投递子进程接收该项专用环境变量。报告文件与隐藏批准码后的群文本分别计算哈希，幂等标记冲突时停止。
 
-adapter response/evidence 只允许以下四个字段，缺失、额外字段或任一绑定不一致都拒绝：
-
-```json
-{
-  "message_ref": "<channel-message-id>",
-  "sender_actor": "hermes",
-  "report_body_hash": "sha256:<report-vN.md-bytes>",
-  "delivery_text_hash": "sha256:<exact-posted-channel-text>"
-}
-```
-
-runner 对 response 文件记录 `{path, sha256}`，并要求这四个值与 adapter 配置、确定性 Markdown、真实通道消息、report delivery 数组和 HMAC journal 的 `report_delivered` payload 全部一致。response/evidence 不是 reviewer PASS，也不产生 promotion authority。
-
-名义配置示例：
-
-```json
-{
-  "delivery": {
-    "actor": "hermes",
-    "channel": "quadchat",
-    "authorized_reply_senders": ["用户"],
-    "argv": ["/approved/hermes-delivery", "{request}", "{response}", "{report}"]
-  }
-}
-```
-
-终报同时给出最新 `approval_code`（例如 `SR-1A2B3C4D`）。支持原生 reply metadata 的 channel 必须绑定原生 `in_reply_to=<message_ref>`；当前本地四方群聊没有不可伪造的原生 reply 字段，因此可信 loopback adapter 从原始 room event 中提取 sender、event id、时间和消息正文，并要求正文包含最新 approval code，再生成 HMAC 回执证据。调用者不能自行传入这些身份字段。
-
-```bash
-python3 scripts/sublation_local_adapter.py attest-quadchat-receipt \
-  --run-dir ~/.hermes/sublation/runs/<run_id> \
-  --event-id <raw-room-user-event-id>
-
-python3 scripts/sublation_receipt.py apply \
-  --run-dir ~/.hermes/sublation/runs/<run_id> \
-  --receipt-evidence ~/.hermes/sublation/runs/<run_id>/receipt-io/<event-id>.json
-```
-
-回执 attestation 的构造链固定为：读取唯一 raw room event；校验 `sender_id` 在本报告 authorized reply sender 中；校验 event 时间晚于 delivery；校验正文包含最新 `approval_code`；复验 delivery message 的 speaker、exact text hash 与上面四字段 evidence；再落盘 `schema_version`, `adapter_id`, `channel`, `event_id`, `sender_id`, `in_reply_to`, `message`, `received_at`, `source_event_hash`, `report_version`, `report_hash`, `report_body_hash`, `scope_revision`, `approval_code`，最后对完整 payload 写入 `attestation_mac`。`sublation_receipt.py` 复验 HMAC、证据文件 path/sha256、raw event/report/delivery 全绑定后才解析正文。
+群内身份由客户端声明。V6 停用 `attest-quadchat-receipt`，也拒绝用旧的群聊签收文件授权。授权必须来自可验证用户身份的宿主或独立确认渠道。需要机器执行的场景应在该可信渠道登记报告投递并验证原始回复、发送人、时间、报告版本、范围及正文绑定，再由该渠道的受信适配器出具签收证据。当前包不代用户签发宿主回执。没有可信回执时停在待用户决定状态。
 
 解析器规范化中文标点，未点名项保持 pending；逗号列表只继承唯一无歧义动作，冲突方向或排除式表达拒绝猜测。拒绝/暂缓修饰词与 `批准`、`同意`、`通过` 先组合成完整动作，再进入任何正向 token 匹配；剩余正向 token 还检查同一 item 边界内最近 24 个字符的否定/暂缓上下文。因此 `不要批准`、`请勿批准`、`不同意批准`、`先不要批准`、`别批准`、`暂缓批准`、`不建议批准`、`not approved`、`do not approve` 等只会得到 reject/hold。“全部批准”只推进到 `APPROVED_PENDING_EXECUTION`，parser 不调用 promotion。
 
-本地 room 的信任边界是当前 macOS 用户账户及其 loopback 服务；HMAC 证明“受信 adapter 处理了这份原始事件”，不把任意本地进程变成加密身份。需要更强身份保证时，应接入平台原生签名/reply metadata；安装常驻 watcher、平台凭据或外部 channel adapter 仍需 用户 对持久控制面明确批准。
 
 ## 9. HMAC journal 与 Approval 重放防伪
 
@@ -289,3 +244,5 @@ Revision 2 的旧 hash/review 因七项 P1 失效；第一份 Revision 3 package
 实际生成的 run/config 已通过当前 schema validation，本地 strict audit `37/37`，当前 formal baseline 的临时副本重建后 83 个 runtime 文件逐字节、逐 mode 一致。共享根同步/audit 与 fresh rereview 仍须针对 exact package 完成；旧 package 结果均为 stale。真实模型 CLI 没有调用模型或触发登录/凭据动作。
 
 Claude Code 与 Hermes 对 Revision 3 的全新独立 rereview 均为 pending；当前不得表述为最终独立复核 PASS，也不得据此执行晋升。
+
+V6 按项目分开保存增量基线。每个项目首次运行会重新核对选定技能，可能增加模型调用量，请先明确范围。默认技能目录内的运行脚本会复制到该次运行的只读目录，校验后执行。

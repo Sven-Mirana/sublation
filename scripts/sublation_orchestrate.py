@@ -57,6 +57,41 @@ CANDIDATE_MANIFEST_IGNORED_NAMES = {
 CANDIDATE_MANIFEST_IGNORED_SUFFIXES = (".pyc", ".pyo", ".orig", ".bak")
 
 
+# Keep the executable runtime out of the skill inventory and out of worker-writable I/O.
+BUILTIN_FILES = ("sublation_local_adapter.py", "sublation_orchestrate.py",
+                 "sublation_run.py", "routing_gate.py", "skill_router.py")
+
+
+def builtin_runtime(run_dir: Path, *, create: bool = False) -> Path:
+    sources = Path(__file__).resolve().parent
+    content = {name: (sources / name).read_bytes() for name in BUILTIN_FILES}
+    identity = sublation_run.sha256({name: sublation_run.sha256(data) for name, data in content.items()})
+    target = run_dir.resolve() / ("builtin-runtime-" + identity.split(":")[-1])
+    if create and not target.exists():
+        target.mkdir(mode=0o700)
+        for name, data in content.items():
+            with (target / name).open("xb") as handle:
+                handle.write(data)
+            (target / name).chmod(0o400)
+        target.chmod(0o500)
+    if (target.is_symlink() or not target.is_dir()
+            or set(p.name for p in target.iterdir()) != set(content)):
+        raise ValueError("unexpected built-in adapter runtime")
+    for name, data in content.items():
+        entry = target / name
+        if entry.is_symlink() or not entry.is_file() or entry.read_bytes() != data:
+            raise ValueError("built-in adapter snapshot differs from the installed source")
+    return target / BUILTIN_FILES[0]
+
+
+def verified_builtin(run_dir: Path, argv: list[str], action: str) -> bool:
+    if len(argv) < 3 or argv[2] != action or Path(argv[1]).name != BUILTIN_FILES[0]:
+        return False
+    if Path(argv[0]).resolve() != Path(sys.executable).resolve() or Path(argv[1]) != builtin_runtime(run_dir):
+        raise ValueError("unverified built-in adapter invocation")
+    return True
+
+
 def normalize_adapter(
     raw: dict[str, Any], label: str, default_cwd: Path, *, require_principal: bool = False
 ) -> dict[str, Any]:
@@ -655,6 +690,7 @@ def execute_task(
     sublation_run.atomic_write_json(request_path, request)
     request_hash = sublation_run.sha256(request_path.read_bytes())
     argv = render_argv(worker["argv"], request=request_path, response=response_path)
+    verified_builtin(run_dir, argv, "worker")
     configured_write_roots = [Path(path).expanduser().resolve() for path in worker.get("write_roots", [])]
     validate_external_write_roots(
         run_dir,
@@ -882,6 +918,7 @@ def deliver_report(run_dir: Path, report: dict[str, Any], adapter: dict[str, Any
             [str(path) for path in configured_write_roots],
             "configured delivery",
         )
+        trusted_delivery = verified_builtin(run_dir, argv, "deliver-quadchat")
         completed = subprocess.run(
             isolated_argv(
                 run_dir,
@@ -895,7 +932,10 @@ def deliver_report(run_dir: Path, report: dict[str, Any], adapter: dict[str, Any
             cwd=io_dir,
             env=sanitized_environment(
                 io_dir,
-                {"SUBLATION_RUN_ID": str(run["run_id"])},
+                {"SUBLATION_RUN_ID": str(run["run_id"]), **(
+                    {"FOURCHAT_BRIDGE_TOKEN": os.environ["FOURCHAT_BRIDGE_TOKEN"]}
+                    if adapter.get("channel") == "quadchat" and "FOURCHAT_BRIDGE_TOKEN" in os.environ
+                    and trusted_delivery else {})},
             ),
             text=True,
             capture_output=True,

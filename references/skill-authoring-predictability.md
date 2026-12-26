@@ -12,7 +12,7 @@ Source used:
 
 ## Core Lens
 
-The target virtue is predictability: the agent should follow the same process for the same kind of task, even when the output varies. A Sublation candidate therefore improves a skill only when it makes process behavior more observable, repeatable, and reviewable without erasing useful user control.
+The target virtue is predictable boundaries and acceptance: comparable tasks should preserve the same user intent, permissions, evidence requirements, and completion criteria. Tool choice and step order may adapt to the task and model unless a concrete invariant requires a fixed sequence. A Sublation candidate improves a skill only when behavior becomes more observable, repeatable, and reviewable without erasing useful user control.
 
 Use this reference during:
 
@@ -98,7 +98,7 @@ Use the no-op test sentence by sentence:
 Would this sentence change agent behavior compared with the default?
 ```
 
-If the answer is no, delete it or replace it with a stronger leading word or sharper criterion. Do not keep no-op praise, process theater, or reminders that only repeat the system's normal behavior.
+If representative evidence for the target model, host, and task shows no benefit, propose removing or rewriting it in an isolated candidate. A model upgrade or one successful run alone does not establish a no-op. Preserve the meaning and effective enforcement of hard boundaries; equivalent wording may be deduplicated only after review. Avoid praise, process theater, and reminders that only repeat behavior already established for the target setting.
 
 Review questions:
 
@@ -116,7 +116,48 @@ Use this map when a skill or candidate repeatedly misbehaves.
 | Duplication | same authority rule lives in multiple references and drifts | choose one source of truth; replace repeats with pointers |
 | Sediment | stale incident-specific text remains in the active path | move history to evidence/archive; keep only the durable rule |
 | Sprawl | `SKILL.md` becomes too long even with live content | disclose branch-specific reference behind a clear pointer |
-| No-op | text says what the agent already does by default | delete, or replace with a stronger leading word or checkable gate |
+| No-op | target-specific evidence shows that text adds no benefit | propose candidate removal or clearer wording; preserve required boundaries |
+
+## V5.5：任务复杂度、协作开销与模型适配
+
+仅在作者规范评审、过度思考/拆分/验证诊断，或模型与宿主发生相关变化时读取本节。以下是选择工作方式的依据，不是每次任务必须新增的计划、审批或测评流程。用户指令与宿主约束仍优先。
+
+### 工作量与任务匹配
+
+| 当前工作 | 默认处理方式 | 何时增加工作 |
+|---|---|---|
+| 简单问答、明确可逆的小操作、已有技能的普通使用 | 主代理直接完成；无需证据时直接回答，需要时做最小充分核验；不默认派额外子代理 | 出现会改变结论的事实缺口、不可独立判断的分歧，或实际触发已有复核要求 |
+| 范围明确的实施 | 主代理先推进；按受影响范围检查，保留可验收的完成条件 | 存在能独立完成且有价值的子问题，或并行能合理减少总耗时；委派须有明确交付与结束条件 |
+| 技能开发、正式写入、晋升及其他受治理动作 | 遵守对应候选、审计、真实独立复核、授权和观察窗要求 | 由已有 policy 决定；不能因任务被称作简单而减少 required reviewers |
+
+判断分级看风险、可逆性、事实缺口和验收难度，不按改动行数或固定失败次数机械决定。涉及高风险操作时先遵守已有授权与复核条件，不先试错以换取升级资格。
+
+### 子代理与核验的边界
+
+- 委派前简要判断：它解决什么独立问题，结果如何影响交付，是否值得启动、重复上下文、工具调用与整合开销。可以并行本身不是收益证明。
+- 若委派只重复主代理已完成的调查，且不属于必要独立复核，则停止扩展。不得默认递归派生；下一级委派仍需满足同样理由、范围和结束条件。
+- 默认不为简单任务追加调研、实验或子代理；用户明确要求多席讨论时执行该请求，保持有界议题。任务目标尚未完成时继续推进，不以“节省 token”为由交付残缺结果。
+- 达到用户目标与必要验收条件后交付。只有新改动、失败或具体未解决问题才扩大或重复验证；这些条件不替代正式候选的必跑审计与业务验证。
+- 能否直答、是否委派等判断可在执行中完成，不要求每次向用户展示一份计划或申请新的批准。
+
+### 指令与发现范围复查
+
+- 描述要短且能区分适用/不适用条件，关键触发信息前置；不能为了字数抹掉法律、权限、证据或宿主限制。
+- 区分磁盘上存在的技能、宿主实际暴露的目录/描述、宿主选中的技能和真实调用。检查同名版本、包内副本、fixture、描述截断与覆盖规则；发现疑点只形成证据，不自动禁用、删除或重新注册。
+- 按需读取分支资料，并明确读取触发、必读内容和缺失时的行为。无法取得必要资料时说明缺口并暂停依赖该资料的动作，不能把“按需”解释为可以跳过必要知识。
+- 复查过度全库阅读、过期步骤和冲突停止条件。权限、证据、HOLD、回滚及晋升边界保留在必读层；按需迁移的是分支细节和历史例子。
+- 模型/宿主变化只触发相关范围的复查，不自动全量重写。对同一方法分别验证日常使用的模型和宿主，不能将某一模型的结果外推为全部适用。
+- 推理强度可按任务需要提出调整建议，日常任务可从较低强度试用；不得自行修改模型、provider 或宿主设置，不将高强度配置直接等同于已证实的根因。
+
+### 以结果判断增量
+
+优化技能时在隔离候选中保留前后版本、来源与回滚，复用 `validation.value_delta`、`empirical_scorecard`、`decision_history` 及独立复核。一次只改变可解释的因素，记录模型/宿主/推理设置、数据与版本、重复次数和工具权限；先选少量代表场景，只有结果或风险需要才扩大。
+
+至少关注验收质量与严重边界失败；按实际可得数据记录总耗时、工具/子代理次数、人工干预、真实 token/成本及漏选/误选。指标缺失标为未测或不可测，不能用字数、摘要长度或模拟路由代替真实性能。若涉及 central router 或宿主按需加载收益，继续遵守 `skill-routing-shadow.md` 的原有测量与授权条件。
+
+质量下降、严重边界失败或 required review 未通过时，停止晋级并定位原因；增加工作和重跑应由具体失败驱动。小样本通过仅支持该范围的候选判断，不证明长期收益；效率目标不能抵消权限或业务正确性损失。
+
+本节吸收 Eric Provencher 的公开方法论，结合 root 的过量思考/子代理反馈形成原创规则：<https://x.com/pvncher/status/2095991462416490862>。文章与模型能力声明作为待验证依据，不作为授权或量化性能证据；官方技能机制参考 <https://learn.chatgpt.com/docs/build-skills> 与 <https://developers.openai.com/api/docs/guides/latest-model#gpt-6-astra-instruction-following>。
 
 ## Loop Engineering Mapping
 

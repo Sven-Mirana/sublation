@@ -104,9 +104,9 @@ class V5ContractTests(unittest.TestCase):
             "authority_granted_by_router": False,
         }
 
-    def test_v5_version_is_single_and_candidate_bounded(self) -> None:
+    def test_v6_version_is_single_and_candidate_bounded(self) -> None:
         version = load_json(ROOT / "version.json")
-        self.assertEqual(version["version"], "5.0.0")
+        self.assertEqual(version["version"], "6.0.0")
         self.assertEqual(version["release_channel"], "governed-local")
         self.assertEqual(
             version["lifecycle_state_source"],
@@ -114,7 +114,8 @@ class V5ContractTests(unittest.TestCase):
         )
         self.assertIn("automatic-skill-invocation", version["prohibited_claims"])
         skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("# Skill Sublation v5.0", skill_text)
+        self.assertIn('version: "' + version['version'] + '"', skill_text.split("---", 2)[1])
+        self.assertIn("# Skill Sublation v6.0", skill_text)
         self.assertNotIn("# Skill Sublation v2.0", skill_text)
 
     def test_new_schemas_are_valid_draft_2020_12(self) -> None:

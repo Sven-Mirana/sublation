@@ -302,13 +302,39 @@ class SublationLocalAdapterTests(unittest.TestCase):
         run_dir = Path(result["run_dir"])
         report = sublation_run.read_json(run_dir / "report-v1.json")
         self.assertRegex(report["approval_code"], r"^SR-[A-F0-9]{8}$")
-        self.assertIn(report["approval_code"], self.room_state.messages[0]["text"])
+        self.assertNotIn(report["approval_code"], self.room_state.messages[0]["text"])
         identities = sublation_run.load_run(run_dir)["worker_identities"]
         self.assertEqual(len({entry["principal_id"] for entry in identities.values()}), 3)
         self.assertEqual(len({entry["adapter_fingerprint"] for entry in identities.values()}), 3)
         self.assertTrue(identities["codex"]["write_roots"])
         self.assertEqual(identities["claude-code"]["write_roots"], [])
         self.assertEqual(identities["hermes"]["write_roots"], [])
+
+    def test_room_without_hermes_uses_registered_coordinator(self) -> None:
+        args = self.one_shot_args("project-scope")
+        args.project = str(self.tmp.resolve())
+        args.endpoint = None
+        room = self.tmp.resolve() / ".four-party-chat"
+        (room / "data").mkdir(parents=True)
+        sublation_run.atomic_write_json(room / "config.json", {
+            "project_id": "fixture", "project_root": args.project,
+            "host": "127.0.0.1", "port": self.server.server_port})
+        sublation_run.atomic_write_json(room / "data/session.json", {
+            "project_id": "fixture", "participants": ["user", "codex", "claude-code", "antigravity"]})
+        target, actor, binding = sublation_local_adapter.project_delivery(args)
+        self.assertEqual((target, actor), (self.endpoint, "codex"))
+        self.assertIn("fixture", binding)
+        args.delivery_actor = "hermes"
+        with self.assertRaisesRegex(ValueError, "agent"):
+            sublation_local_adapter.project_delivery(args)
+        self.assertFalse(self.room_state.posts)
+
+    def test_reject_other_live_room_before_reading_report(self) -> None:
+        args = argparse.Namespace(endpoint=self.endpoint, actor="codex",
+                                  project_id="wrong-room", room_root=str(self.tmp))
+        with self.assertRaisesRegex(ValueError, "live room"):
+            sublation_local_adapter.deliver_quadchat(args)
+        self.assertFalse(self.room_state.posts)
 
     def test_builder_prompt_requires_the_promotion_candidate_contract(self) -> None:
         request = {
@@ -457,7 +483,7 @@ class SublationLocalAdapterTests(unittest.TestCase):
         self.assertFalse(response.exists())
         self.assertEqual(self.room_state.posts, 0)
 
-    def test_raw_room_event_is_code_bound_and_hmac_attested(self) -> None:
+    def test_raw_room_event_cannot_authorize_even_with_the_correct_code(self) -> None:
         result = sublation_one_shot.run_one_shot(self.one_shot_args("receipt-one-shot"))
         run_dir = Path(result["run_dir"])
         report = sublation_run.read_json(run_dir / "report-v1.json")
@@ -474,12 +500,11 @@ class SublationLocalAdapterTests(unittest.TestCase):
         }
         self.room_state.messages.append(event)
         args = argparse.Namespace(run_dir=str(run_dir), event_id=event["id"], endpoint=self.endpoint)
-        sublation_local_adapter.attest_quadchat_receipt(args)
-        evidence_path = run_dir / "receipt-io" / "user-event-1.attested.json"
-        evidence, _record = sublation_run.verify_receipt_attestation(run_dir, evidence_path)
-        self.assertEqual(evidence["source_event_hash"], sublation_run.sha256(event))
-        receipt = sublation_receipt.apply_receipt(run_dir, receipt_evidence_path=evidence_path)
-        self.assertEqual(receipt["approval"]["authorized_scope"], ["A1"])
+        with self.assertRaisesRegex(ValueError, "cannot authorize"):
+            sublation_local_adapter.attest_quadchat_receipt(args)
+        self.assertFalse((run_dir / "receipt-io" / "user-event-1.attested.json").exists())
+        with self.assertRaisesRegex(ValueError, "cannot authorize"):
+            sublation_run.write_receipt_attestation(run_dir, {"channel": "quadchat"})
 
     def test_receipt_without_latest_approval_code_is_rejected(self) -> None:
         result = sublation_one_shot.run_one_shot(self.one_shot_args("wrong-code-one-shot"))
@@ -497,7 +522,7 @@ class SublationLocalAdapterTests(unittest.TestCase):
         }
         self.room_state.messages.append(event)
         args = argparse.Namespace(run_dir=str(run_dir), event_id=event["id"], endpoint=self.endpoint)
-        with self.assertRaisesRegex(ValueError, "approval code"):
+        with self.assertRaisesRegex(ValueError, "cannot authorize"):
             sublation_local_adapter.attest_quadchat_receipt(args)
 
     def test_receipt_attestation_rejects_tampered_plain_report(self) -> None:
@@ -519,6 +544,8 @@ class SublationLocalAdapterTests(unittest.TestCase):
         (run_dir / "report-v1.md").write_text("tampered\n", encoding="utf-8")
         args = argparse.Namespace(run_dir=str(run_dir), event_id=event["id"], endpoint=self.endpoint)
         with self.assertRaisesRegex(ValueError, "plain report body differs"):
+            sublation_run.verify_plain_report(run_dir, report)
+        with self.assertRaisesRegex(ValueError, "cannot authorize"):
             sublation_local_adapter.attest_quadchat_receipt(args)
 
 

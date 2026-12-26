@@ -10,3 +10,7 @@ candidates/
 rollback-points/
 validation/tmp/
 release-audit-report.json
+
+.four-party-chat/
+.sublation-panel/
+.before-context-*/

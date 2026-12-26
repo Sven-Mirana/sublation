@@ -1,4 +1,4 @@
-name: macos-v5-tests
+name: sublation-v6-tests
 
 on:
   push:
@@ -51,16 +51,18 @@ jobs:
           cmp validation/skill-routing-index.json \
               "$RUNNER_TEMP/skill-routing-index.json"
 
-      - name: Run 271 regression tests
+      - name: Run full regression suite
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONPATH: scripts
         run: |
           set -o pipefail
           python -B -m unittest discover -s scripts -p 'test_*.py' 2>&1 \
-            | tee "$RUNNER_TEMP/v5-tests.log"
-          grep -F "Ran 271 tests" "$RUNNER_TEMP/v5-tests.log"
-          grep -Fx "OK" "$RUNNER_TEMP/v5-tests.log"
+            | tee "$RUNNER_TEMP/v6-tests.log"
+          count=$(python -c 'import json; print(json.load(open("TEST-RECEIPT.json"))["tests_run"])')
+          test "$count" -gt 271
+          grep -F "Ran $count tests" "$RUNNER_TEMP/v6-tests.log"
+          grep -Fx "OK" "$RUNNER_TEMP/v6-tests.log"
 
       - name: Verify clean file hygiene
         run: |
@@ -69,3 +71,19 @@ jobs:
             \( -name '*.pyc' -o -name '*.pyo' \) -print)"
           test -z "$(find . -path ./.git -prune -o -type d \
             -name '__pycache__' -print)"
+
+  project-room-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Test room upgrades, privacy, inbox and project boundaries
+        env:
+          PYTHONPATH: scripts
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -B -m unittest test_fourchat_cli test_room_live

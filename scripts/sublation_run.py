@@ -289,7 +289,16 @@ def attestation_mac(run_dir: Path, payload: Any) -> str:
     return "hmac-sha256:" + hmac.new(load_control_key(run_dir), canonical(payload), hashlib.sha256).hexdigest()
 
 
+def require_trusted_receipt_source(evidence: dict[str, Any]) -> None:
+    """Room participants are self-declared. Reject even previously signed chat events."""
+    channel = str(evidence.get("channel", "")).strip().lower()
+    adapter = str(evidence.get("adapter_id", "")).strip().lower()
+    if channel in {"quadchat", "fourchat", "four-party-chat"} or adapter.startswith(("quadchat-", "fourchat-", "four-party-chat")):
+        raise ValueError("room messages cannot authorize promotion; use an authenticated host receipt")
+
+
 def write_receipt_attestation(run_dir: Path, payload: dict[str, Any]) -> Path:
+    require_trusted_receipt_source(payload)
     required = {
         "adapter_id",
         "channel",
@@ -329,6 +338,7 @@ def verify_receipt_attestation(run_dir: Path, evidence_path: Path) -> tuple[dict
     if not path.is_file() or not path_is_inside(path, receipt_root):
         raise ValueError("receipt evidence must be an existing attestation inside run/receipt-io")
     evidence = read_json(path)
+    require_trusted_receipt_source(evidence)
     attested = dict(evidence)
     supplied_mac = attested.pop("attestation_mac", None)
     expected_mac = attestation_mac(resolved_run, attested)
@@ -496,6 +506,13 @@ def discover_skills(roots: list[dict[str, str]]) -> list[dict[str, Any]]:
             if any(part in DISCOVERY_EXCLUDED_PARTS for part in relative_file.parts):
                 continue
             skill_dir = skill_file.parent
+            # The bundled routing corpus has SKILL.md files for offline tests only.
+            # Other skills can legitimately have fixture directories.
+            if skill_dir.parts[-4:-1] == ("fixtures", "skill-routing", "profiles"):
+                package = skill_dir.parents[3]
+                if all((package / "scripts" / name).is_file()
+                       for name in ("sublation_run.py", "skill_router.py")):
+                    continue
             resolved_skill = skill_dir.resolve()
             resolved_key = str(resolved_skill)
             if resolved_key in seen_paths:
@@ -1534,7 +1551,7 @@ def render_plain_report(report: dict[str, Any]) -> str:
                 "",
                 "## 你的回复",
                 "",
-                f"请带批准码回复，例如“{report['approval_code']} 全部批准”或“{report['approval_code']} A1 批准，A2 暂缓”。未明确点到的项目保持待定。",
+                f"请在已验证身份的宿主渠道带批准码回复，群消息无授权效力，例如“{report['approval_code']} 全部批准”或“{report['approval_code']} A1 批准，A2 暂缓”。未明确点到的项目保持待定。",
                 "",
                 f"报告绑定：`v{report['report_version']}` / `{report['report_hash']}` / scope revision `{report['scope_revision']}`。",
                 "",

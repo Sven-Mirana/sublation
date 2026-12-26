@@ -332,7 +332,7 @@ class SublationOrchestrateTests(unittest.TestCase):
         self.delivery_capture = self.candidate_root / "delivered.json"
         self.delivery = {
             "actor": "hermes",
-            "channel": "quadchat",
+            "channel": "verified-host-fixture",
             "authorized_reply_senders": ["用户"],
             "argv": [
                 sys.executable,
@@ -398,8 +398,8 @@ class SublationOrchestrateTests(unittest.TestCase):
         receipt_evidence = sublation_run.write_receipt_attestation(
             run_dir,
             {
-                "adapter_id": "quadchat-local-test",
-                "channel": "quadchat",
+                "adapter_id": "host-fixture",
+                "channel": "verified-host-fixture",
                 "event_id": "approval-message-1",
                 "sender_id": "用户",
                 "in_reply_to": message_ref,

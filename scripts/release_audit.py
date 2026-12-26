@@ -10,14 +10,15 @@ import re
 from pathlib import Path
 
 
-EXCLUDED_PARTS = {".git", "__pycache__"}
-FORBIDDEN_PATH_PARTS = {"private", "candidates", "rollback-points", "review-exports", "coordination"}
-FORBIDDEN_FILE_NAMES = {"messages.jsonl", "room-events.jsonl", "inbox.jsonl"}
+EXCLUDED_PARTS = {".git"}
+FORBIDDEN_PATH_PARTS = {"private", "candidates", "rollback-points", "review-exports", "coordination", ".four-party-chat", ".sublation-panel", "reviews", "archives", ".control"}
+FORBIDDEN_FILE_NAMES = {"messages.jsonl", "room-events.jsonl", "inbox.jsonl", "room-live.v1.jsonl", "live-bindings.json", ".env", "server.pid"}
 CONTENT_RULES = {
     "personal_absolute_path": re.compile(
         r"(?<![A-Za-z0-9._-])/(?:Users|home)/[A-Za-z0-9._-]+(?:/|\b)"
     ),
-    "room_message_id": re.compile(r"\b178\d{10}\b"),
+    "room_message_id": re.compile(r"(?<![a-zA-Z0-9])1[789]\d{11}(?![a-zA-Z0-9])"),
+    "personal_reference": re.compile(r"[\u4e00-\u9fa5]律" + "师、Codex、|--user-name\\s+[\\u4e00-\\u9fa5]律师"),
     "private_key": re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
     "github_token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"),
     "aws_access_key": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
@@ -64,7 +65,8 @@ def audit(root: Path) -> dict[str, object]:
         parts = set(rel_path.parts)
         if path.is_symlink():
             add_finding(findings, "symlink_not_allowed", rel)
-        if parts & FORBIDDEN_PATH_PARTS:
+        if (parts & FORBIDDEN_PATH_PARTS or any(p.startswith(".before-context-") for p in parts)
+                or path.suffix.lower() in {".gz", ".zip", ".tar", ".tgz", ".sqlite", ".db", ".log", ".jsonl", ".pem"}):
             add_finding(findings, "private_runtime_path_not_allowed", rel)
         if path.name in FORBIDDEN_FILE_NAMES:
             add_finding(findings, "raw_room_log_path_not_allowed", rel)
@@ -90,7 +92,7 @@ def audit(root: Path) -> dict[str, object]:
             except (UnicodeDecodeError, json.JSONDecodeError):
                 add_finding(findings, "invalid_json", rel)
 
-        if path.suffix.lower() not in {".md", ".txt", ".py", ".json", ".sh", ".yml", ".yaml"}:
+        if path.suffix.lower() not in {".md", ".txt", ".py", ".json", ".sh", ".yml", ".yaml", ".js", ".mjs", ".css", ".html", ".toml", ".svg", ".ts"}:
             continue
         try:
             text = path.read_text(encoding="utf-8")

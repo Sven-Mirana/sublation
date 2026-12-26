@@ -1,5 +1,5 @@
 {
-  "capability_level": "full-v5",
+  "capability_level": "full-v6",
   "does_not_enable": [
     "host adapter",
     "live routing",
@@ -11,11 +11,13 @@
     "multi-agent collaboration panel",
     "default-off controlled wakeup intent and receipt contracts",
     "skill taxonomy and advisory-only shadow routing",
-    "schemas, synthetic fixtures, and full regression tests"
+    "schemas, synthetic fixtures, and full regression tests",
+    "proportionate effort governance",
+    "project-local live chat and consent-aware consultation context"
   ],
   "language": "zh-CN",
   "license": "MIT",
   "profile": "full-public",
   "schema_version": "skill-sublation.package-profile.v1",
-  "version": "5.0.0"
+  "version": "6.0.0"
 }
